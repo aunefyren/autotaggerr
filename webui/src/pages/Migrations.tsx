@@ -149,11 +149,22 @@ function WhatCell({ m }: { m: MusicbrainzMigration }) {
       <span className="dim" style={{ fontSize: 11 }}>
         {entity} · {kindLabel(m)} · {m.source_label}
       </span>
-      {m.artist_name && m.artist_mb_id && (
-        <Link className="railref" to={`/collection/${m.artist_mb_id}`}>
-          <span>{m.artist_name}</span>
-        </Link>
-      )}
+      {m.album_title && m.album_title !== m.name &&
+        (m.album_in_collection && m.artist_mb_id && m.album_mb_id ? (
+          <Link className="railref" to={`/collection/${m.artist_mb_id}/${m.album_mb_id}`}>
+            <span>of {m.album_title}</span>
+          </Link>
+        ) : (
+          <span className="dim" style={{ fontSize: 11 }}>of {m.album_title}</span>
+        ))}
+      {m.artist_name &&
+        (m.artist_mb_id ? (
+          <Link className="railref" to={`/collection/${m.artist_mb_id}`}>
+            <span>{m.artist_name}</span>
+          </Link>
+        ) : (
+          <span className="dim" style={{ fontSize: 11 }}>{m.artist_name}</span>
+        ))}
       <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
         <IdChip value={m.old_mb_id} />
         {m.kind === "deleted" ? (

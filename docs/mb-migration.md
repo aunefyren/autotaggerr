@@ -658,12 +658,23 @@ the reader actually has.
 | `artist_mbid`, `artist_name` | who a refresh would target — a bare album title does not tell the user where the fix lives |
 | `artist_open` | how many rows one refresh of that artist would settle, so eight albums read as one decision rather than eight |
 | `target_artist_mb_id`, `target_release_group_mb_id` | where the surviving entity of a merge or re-key sits in the collection, when it does — so *"re-keyed"* or *"merged into"* links to the album or artist it became rather than offering an ID to copy |
+| `album_mb_id`, `album_title`, `album_in_collection` | for a release row, the album the edition belongs to (linked when the collection has it). A deleted edition's own MusicBrainz page is the 404 that raised the row, so this is the only place left to find out what it was |
+| `owned_edition`, `wants`, `catalog_selected` | for a release deletion, what besides files still refers to the ID: the edition row approving drops, wants pinned to that edition (left alone), a manager's chosen edition |
 | `source_label` | which source reported it, written the way it spells itself |
 | `problem`, `effect` | the same facts as sentences, safe to render verbatim |
 
 Computed at read time rather than stored, because every one of these moves independently of the
 migration: files arrive, a manager stops listing an album, a repair is attempted. A snapshot taken
 at detection would be confidently wrong by the time anybody looked at it.
+
+**A deletion is named when it is detected.** A redirect is named by the response that reported it;
+a deletion's response is a 404 with nothing in it. `modules.RecordDeletion` therefore names the row
+from what is still held locally: the cached release (or artist), then the collection row, and it
+records the artist as `subject_artist_mb_id`. Rows recorded before that are named at read time from
+the edition row or the release's last cached payload, which stays until the deletion is applied.
+The release-deletion effect is built from the live references. It names only the files and the
+edition row that are actually there. When nothing refers to the ID, it says approving only closes
+the entry (the drain would close such a row as [settled](#rows-that-settle-themselves) anyway).
 
 `artist_open` is the one exception to *per row*: it is one grouped query over the whole queue, run
 after the page is decorated. The count is about rows this page may not contain — siblings on page two

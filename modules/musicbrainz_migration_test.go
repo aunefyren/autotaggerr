@@ -342,3 +342,41 @@ func resetArtistLookupCache(t *testing.T) {
 	t.Helper()
 	resetEntityCache(t)
 }
+
+// A deletion's 404 carries nothing to name the entity by, and its MusicBrainz link is
+// the same 404, so the row is named at detection from what is still held locally: the
+// cached release first, the collection after it.
+func TestRecordDeletionNamesTheEntity(t *testing.T) {
+	db := withMigrationDB(t)
+	SeedMusicBrainzReleaseForTest(t, models.MusicBrainzReleaseResponse{
+		ID:           "rel-cached",
+		Title:        "Heatstroke (Deluxe)",
+		ArtistCredit: []models.ArtistCredit{{Name: "Some Band", Artist: models.Artist{ID: "artist-1"}}},
+	})
+	if err := db.Create(&models.CollectionArtist{MBID: "artist-2", Name: "Other Band"}).Error; err != nil {
+		t.Fatalf("seed artist: %v", err)
+	}
+	if err := db.Create(&models.CollectionRelease{MBID: "rel-owned", ReleaseGroupMBID: "rg", ArtistMBID: "artist-2", Title: "Owned Edition"}).Error; err != nil {
+		t.Fatalf("seed edition: %v", err)
+	}
+
+	RecordDeletion(models.MigrationEntityRelease, "rel-cached")
+	RecordDeletion(models.MigrationEntityRelease, "rel-owned")
+	RecordDeletion(models.MigrationEntityArtist, "artist-2")
+	RecordDeletion(models.MigrationEntityRelease, "rel-unknown")
+
+	for old, want := range map[string][2]string{
+		"rel-cached":  {"Heatstroke (Deluxe)", "artist-1"},
+		"rel-owned":   {"Owned Edition", "artist-2"},
+		"artist-2":    {"Other Band", "artist-2"},
+		"rel-unknown": {"", ""},
+	} {
+		var m models.MusicbrainzMigration
+		if err := db.First(&m, "old_mb_id = ?", old).Error; err != nil {
+			t.Fatalf("read %s: %v", old, err)
+		}
+		if m.Name != want[0] || m.SubjectArtistMBID != want[1] {
+			t.Errorf("%s named %q/%q, want %q/%q", old, m.Name, m.SubjectArtistMBID, want[0], want[1])
+		}
+	}
+}

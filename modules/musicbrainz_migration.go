@@ -203,19 +203,89 @@ func RecordDeletion(entityType, mbID string) {
 		return
 	}
 
+	// Named now, while something local still remembers what the ID was. A redirect is
+	// named by the response that reported it; a deletion's response is a 404 with
+	// nothing in it, and the link the review offers goes to the same 404 — so without
+	// this the row is an ID and a word, and nobody can tell what they are approving.
+	name, artistMBID := knownName(entityType, mbID)
 	row := models.MusicbrainzMigration{
-		EntityType: entityType,
-		OldMBID:    mbID,
-		Kind:       models.MigrationKindDeleted,
-		Status:     models.MigrationStatusPending,
-		Source:     models.DataSourceTypeMusicBrainz,
-		DetectedAt: time.Now(),
+		EntityType:        entityType,
+		OldMBID:           mbID,
+		Kind:              models.MigrationKindDeleted,
+		Status:            models.MigrationStatusPending,
+		Source:            models.DataSourceTypeMusicBrainz,
+		Name:              name,
+		SubjectArtistMBID: artistMBID,
+		DetectedAt:        time.Now(),
 	}
 	if err := cacheDB.Create(&row).Error; err != nil {
 		logger.Log.Debugf("could not record %s deletion %s: %s", entityType, mbID, err.Error())
 		return
 	}
 	logger.Log.Infof("MusicBrainz %s %s no longer exists upstream", entityType, mbID)
+}
+
+// ReleaseSummary is what is still known locally about a release: enough to name it
+// once MusicBrainz has stopped answering for its ID.
+type ReleaseSummary struct {
+	Title            string
+	ArtistMBID       string
+	ArtistName       string
+	ReleaseGroupMBID string
+	ReleaseGroupName string
+}
+
+// CachedReleaseSummary reads a release's last cached payload, expired or not. The
+// payload is dropped only when its deletion is applied, so a pending deletion row can
+// still be named from it.
+func CachedReleaseSummary(mbID string) (ReleaseSummary, bool) {
+	rel, ok := CachedRelease(mbID)
+	if !ok || rel.Title == "" {
+		return ReleaseSummary{}, false
+	}
+	summary := ReleaseSummary{
+		Title:            rel.Title,
+		ReleaseGroupMBID: rel.ReleaseGroup.ID,
+		ReleaseGroupName: rel.ReleaseGroup.Title,
+	}
+	if len(rel.ArtistCredit) > 0 {
+		summary.ArtistMBID = rel.ArtistCredit[0].Artist.ID
+		for _, credit := range rel.ArtistCredit {
+			summary.ArtistName += credit.Name + credit.Joinphrase
+		}
+	}
+	return summary, true
+}
+
+// knownName finds a label for an entity MusicBrainz no longer resolves, from the
+// cache first and the collection after it. Best-effort: an empty answer leaves the
+// row as it always was.
+func knownName(entityType, mbID string) (name, artistMBID string) {
+	switch entityType {
+	case models.MigrationEntityRelease:
+		if summary, ok := CachedReleaseSummary(mbID); ok {
+			return summary.Title, summary.ArtistMBID
+		}
+		var release models.CollectionRelease
+		if cacheDB != nil && cacheDB.Where("mb_id = ?", mbID).First(&release).Error == nil {
+			return release.Title, release.ArtistMBID
+		}
+	case models.MigrationEntityArtist:
+		var artist models.MusicBrainzArtistLookup
+		if mbCacheGetStale(models.MBEntityArtist, mbID, &artist) && artist.Name != "" {
+			return artist.Name, mbID
+		}
+		var row models.CollectionArtist
+		if cacheDB != nil && cacheDB.Where("mb_id = ?", mbID).First(&row).Error == nil {
+			return row.Name, mbID
+		}
+	case models.MigrationEntityReleaseGroup:
+		var rg models.CollectionReleaseGroup
+		if cacheDB != nil && cacheDB.Where("mb_id = ?", mbID).First(&rg).Error == nil {
+			return rg.Title, rg.ArtistMBID
+		}
+	}
+	return "", ""
 }
 
 // reopenIfClosedExternally puts a row back in the queue when the same change is seen

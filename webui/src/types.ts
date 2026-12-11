@@ -1171,6 +1171,15 @@ export interface MusicbrainzMigration {
   /** Where the surviving entity of a merge or re-key sits in the collection, when it does. */
   target_artist_mb_id?: string;
   target_release_group_mb_id?: string;
+  /** A release row's album, so an edition reads as an edition *of* something. */
+  album_mb_id?: string;
+  album_title?: string;
+  /** The album has a collection page to link to. */
+  album_in_collection?: boolean;
+  /** What else still refers to a deleted release: its edition row, pinned wants, a manager's selection. */
+  owned_edition?: boolean;
+  wants?: number;
+  catalog_selected?: boolean;
 
   /** Files under this entity — what you own, not what approving would rewrite. */
   files_on_disk: number;

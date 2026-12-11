@@ -77,7 +77,7 @@ func TestReviewSentencesCoverEveryKind(t *testing.T) {
 		{
 			name:          "deleted release",
 			m:             models.MusicbrainzMigration{EntityType: models.MigrationEntityRelease, Kind: models.MigrationKindDeleted, AffectedFiles: 1},
-			problem:       "no longer has this release",
+			problem:       "no longer has this edition",
 			effectContain: []string{"re-identification"},
 		},
 		{

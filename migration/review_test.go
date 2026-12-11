@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/aunefyren/autotaggerr/models"
+	"github.com/aunefyren/autotaggerr/modules"
 	"gorm.io/gorm"
 )
 
@@ -286,5 +287,83 @@ func TestReviewPlacesTheTarget(t *testing.T) {
 	m.NewMBID = "rg-elsewhere"
 	if r := NewReview(db, m); r.TargetArtistMBID != "" || r.TargetReleaseGroupMBID != "" {
 		t.Error("a target the collection does not hold must not be linked")
+	}
+}
+
+// TestReviewOfADeletedReleaseNamesIt: a release deletion recorded with no name — every
+// row from before deletions were named at detection — is named from its edition row,
+// placed in its album, and counts the files on disk now rather than at detection.
+func TestReviewOfADeletedReleaseNamesIt(t *testing.T) {
+	db := testDB(t)
+	storeGroup(t, db, "rg-1", "artist-1", "Heatstroke", nil)
+	if err := db.Create(&models.CollectionArtist{MBID: "artist-1", Name: "Some Band"}).Error; err != nil {
+		t.Fatalf("seed artist: %v", err)
+	}
+	ownFiles(t, db, "rel-gone", "rg-1", "artist-1", 2)
+	if err := db.Model(&models.CollectionRelease{}).Where("mb_id = ?", "rel-gone").Update("title", "Heatstroke (Deluxe)").Error; err != nil {
+		t.Fatalf("title edition: %v", err)
+	}
+	m := pendingDeletion(t, db, models.MigrationEntityRelease, "rel-gone")
+
+	r := NewReview(db, m)
+	if r.Name != "Heatstroke (Deluxe)" || r.AlbumTitle != "Heatstroke" || !r.AlbumInCollection || r.AlbumMBID != "rg-1" {
+		t.Errorf("named %q of %q (%s, in collection %v), want the edition and its album", r.Name, r.AlbumTitle, r.AlbumMBID, r.AlbumInCollection)
+	}
+	if r.ArtistName != "Some Band" {
+		t.Errorf("artist = %q, want Some Band", r.ArtistName)
+	}
+	if r.FilesOnDisk != 2 || !r.OwnedEdition {
+		t.Errorf("files = %d, owned edition = %v; want the live count and the edition", r.FilesOnDisk, r.OwnedEdition)
+	}
+	for _, want := range []string{`"Heatstroke (Deluxe)" of "Heatstroke"`} {
+		if !strings.Contains(r.Problem, want) {
+			t.Errorf("problem = %q, want it to contain %q", r.Problem, want)
+		}
+	}
+	for _, want := range []string{"2 files", "re-identification", "owned edition"} {
+		if !strings.Contains(r.Effect, want) {
+			t.Errorf("effect = %q, want it to contain %q", r.Effect, want)
+		}
+	}
+}
+
+// TestReviewOfADeletedReleaseFromTheCache: with no collection row left, the release's
+// last cached payload still names it until the deletion is applied.
+func TestReviewOfADeletedReleaseFromTheCache(t *testing.T) {
+	db := testDB(t)
+	modules.SeedMusicBrainzReleaseForTest(t, models.MusicBrainzReleaseResponse{
+		ID:           "rel-cached",
+		Title:        "Live at Somewhere",
+		ArtistCredit: []models.ArtistCredit{{Name: "Some Band", Artist: models.Artist{ID: "artist-9"}}},
+		ReleaseGroup: models.ReleaseGroup{ID: "rg-9", Title: "Live"},
+	})
+	r := NewReview(db, pendingDeletion(t, db, models.MigrationEntityRelease, "rel-cached"))
+	if r.Name != "Live at Somewhere" || r.AlbumTitle != "Live" || r.ArtistName != "Some Band" || r.AlbumInCollection {
+		t.Errorf("review = %q of %q by %q (in collection %v), want it named from the cache",
+			r.Name, r.AlbumTitle, r.ArtistName, r.AlbumInCollection)
+	}
+}
+
+// TestReviewOfADeletedReleaseWithNothingOnDisk: the effect used to promise to mark
+// "0 files" and drop an edition that was not there. Each clause is now something
+// approving actually does, and a want pinned to the edition is named as left alone.
+func TestReviewOfADeletedReleaseWithNothingOnDisk(t *testing.T) {
+	db := testDB(t)
+
+	bare := NewReview(db, pendingDeletion(t, db, models.MigrationEntityRelease, "rel-bare"))
+	if strings.Contains(bare.Effect, "0 files") || !strings.Contains(bare.Effect, "only closes the entry") {
+		t.Errorf("effect with no references = %q", bare.Effect)
+	}
+	if !strings.Contains(bare.Problem, "was not recorded") {
+		t.Errorf("problem for an unnamed edition = %q, want it to say the title is unknown", bare.Problem)
+	}
+
+	if err := db.Create(&models.CollectionDesire{ArtistMBID: "a", ReleaseGroupMBID: "rg", ReleaseMBID: "rel-wanted"}).Error; err != nil {
+		t.Fatalf("seed want: %v", err)
+	}
+	wanted := NewReview(db, pendingDeletion(t, db, models.MigrationEntityRelease, "rel-wanted"))
+	if wanted.Wants != 1 || strings.Contains(wanted.Effect, "0 files") ||
+		!strings.Contains(wanted.Effect, "1 want names this edition") || !strings.Contains(wanted.Effect, "changes nothing on disk") {
+		t.Errorf("effect with a pinned want = %q (wants %d)", wanted.Effect, wanted.Wants)
 	}
 }

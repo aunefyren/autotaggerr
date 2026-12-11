@@ -907,6 +907,8 @@ type MusicbrainzMigration struct {
 
 	// SubjectArtistMBID is the artist a release-group row's album belongs to, captured
 	// by the drain while the album's collection row still exists (migration.remember).
+	// A deletion row of any entity gets it at detection too (modules.RecordDeletion),
+	// from whatever still names the entity locally.
 	// Once a manager re-keys the album and the old row goes, it is the only route left
 	// to what the album became. Not serialized: the review exposes the artist as its
 	// own computed field.

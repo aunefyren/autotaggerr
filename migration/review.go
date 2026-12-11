@@ -6,6 +6,7 @@ import (
 
 	"github.com/aunefyren/autotaggerr/collection"
 	"github.com/aunefyren/autotaggerr/models"
+	"github.com/aunefyren/autotaggerr/modules"
 	"gorm.io/gorm"
 )
 
@@ -70,6 +71,22 @@ type Review struct {
 	// Editions is the owned-edition rows under a release-group, so "12 files across
 	// 2 editions" is sayable.
 	Editions int `json:"editions,omitempty"`
+
+	// AlbumMBID and AlbumTitle place a release row's edition in its album — "an
+	// edition" with no album is not something anybody can recognise, and a deleted
+	// release's own MusicBrainz page is the 404 that raised the row. AlbumInCollection
+	// says the album has a page here to link to.
+	AlbumMBID         string `json:"album_mb_id,omitempty"`
+	AlbumTitle        string `json:"album_title,omitempty"`
+	AlbumInCollection bool   `json:"album_in_collection,omitempty"`
+
+	// OwnedEdition, Wants and CatalogSelected are what still refers to a deleted
+	// release besides its files: the edition row approving drops, wants pinned to
+	// that edition (left alone), and a manager's chosen edition. Read live, so the
+	// effect sentence states what approving touches today rather than at detection.
+	OwnedEdition    bool `json:"owned_edition,omitempty"`
+	Wants           int  `json:"wants,omitempty"`
+	CatalogSelected bool `json:"catalog_selected,omitempty"`
 
 	// Owned and InCatalog are the two authorities that can object to a retirement:
 	// files on disk, and a manager still listing the album.
@@ -156,6 +173,10 @@ func fillArtistOpen(db *gorm.DB, reviews []Review) {
 func NewReview(db *gorm.DB, m models.MusicbrainzMigration) Review {
 	r := Review{MusicbrainzMigration: m, Source: m.SourceLabel()}
 	if db == nil {
+		if m.EntityType == models.MigrationEntityRelease {
+			// The detection snapshot is all there is without a database.
+			r.FilesOnDisk = m.AffectedFiles
+		}
 		r.Problem, r.Effect = r.sentences()
 		return r
 	}
@@ -173,12 +194,69 @@ func NewReview(db *gorm.DB, m models.MusicbrainzMigration) Review {
 		if err := db.Where("mb_id = ?", m.OldMBID).First(&release).Error; err == nil {
 			r.ArtistMBID = release.ArtistMBID
 			r.ArtistName = artistName(db, release.ArtistMBID)
+			r.OwnedEdition = true
+			r.AlbumMBID = release.ReleaseGroupMBID
+			if r.Name == "" {
+				r.Name = release.Title
+			}
+		}
+		if m.Kind == models.MigrationKindDeleted {
+			r.fillDeletedRelease(db)
 		}
 	}
 
 	r.fillTarget(db)
 	r.Problem, r.Effect = r.sentences()
 	return r
+}
+
+// fillDeletedRelease names a release MusicBrainz no longer has and reads what still
+// refers to it.
+//
+// The name comes from the release's last cached payload when the collection has no
+// row for it: rows recorded before deletions were named at detection carry none, and
+// the payload outlives the row until the deletion is applied. The file count is
+// re-read rather than taken from the snapshot, for the reason FilesOnDisk gives.
+func (r *Review) fillDeletedRelease(db *gorm.DB) {
+	if summary, ok := modules.CachedReleaseSummary(r.OldMBID); ok {
+		if r.Name == "" {
+			r.Name = summary.Title
+		}
+		if r.AlbumMBID == "" {
+			r.AlbumMBID = summary.ReleaseGroupMBID
+		}
+		r.AlbumTitle = summary.ReleaseGroupName
+		if r.ArtistMBID == "" {
+			// Linked only when the collection holds the artist: the link is a collection
+			// page, and the credit alone still names them.
+			if name := artistName(db, summary.ArtistMBID); name != "" {
+				r.ArtistMBID, r.ArtistName = summary.ArtistMBID, name
+			} else {
+				r.ArtistName = summary.ArtistName
+			}
+		}
+	}
+	if r.ArtistMBID == "" && r.SubjectArtistMBID != "" {
+		r.ArtistMBID = r.SubjectArtistMBID
+		r.ArtistName = artistName(db, r.SubjectArtistMBID)
+	}
+	if r.AlbumMBID != "" {
+		var rg models.CollectionReleaseGroup
+		if err := db.Where("mb_id = ?", r.AlbumMBID).First(&rg).Error; err == nil {
+			r.AlbumInCollection = true
+			if r.AlbumTitle == "" {
+				r.AlbumTitle = rg.Title
+			}
+			if r.ArtistMBID == "" {
+				r.ArtistMBID = rg.ArtistMBID
+				r.ArtistName = artistName(db, rg.ArtistMBID)
+			}
+		}
+	}
+
+	r.FilesOnDisk = countRows(db, &models.LibraryItem{}, "mb_release_id = ?", r.OldMBID)
+	r.Wants = countRows(db, &models.CollectionDesire{}, "release_mb_id = ?", r.OldMBID)
+	r.CatalogSelected = countRows(db, &models.CollectionReleaseGroup{}, "catalog_release_mb_id = ?", r.OldMBID) > 0
 }
 
 // fillTarget places the surviving entity of a merge or re-key in the collection.
@@ -344,11 +422,7 @@ func (r Review) sentences() (problem, effect string) {
 		return problem, effect
 
 	case r.Kind == models.MigrationKindDeleted:
-		problem = source + " no longer has this release under the ID Autotaggerr holds."
-		effect = fmt.Sprintf("Approving marks %s as needing re-identification and drops the "+
-			"owned edition, so the album stops counting as complete. The identifiers "+
-			"stay on the files, and any want you authored is left alone.", files)
-		return problem, effect
+		return r.deletedReleaseSentences(source, files)
 
 	case r.EntityType == models.MigrationEntityArtist && r.SourceType() == models.ManagerTypeLidarr:
 		problem = source + " no longer lists this artist under the ID Autotaggerr holds, and " +
@@ -383,6 +457,66 @@ func (r Review) sentences() (problem, effect string) {
 		}
 		return problem, effect
 	}
+}
+
+// deletedReleaseSentences writes a release deletion from what still refers to it.
+//
+// One fixed sentence used to cover every case, and with nothing on disk it promised to
+// mark "0 files" and drop an edition there was none of. The effect is now assembled
+// from the references the apply path acts on, so each clause is something that
+// actually happens.
+func (r Review) deletedReleaseSentences(source, files string) (problem, effect string) {
+	what := "this edition"
+	if r.Name != "" {
+		what = fmt.Sprintf("the edition %q", r.Name)
+	}
+	if r.AlbumTitle != "" && r.AlbumTitle != r.Name {
+		what += fmt.Sprintf(" of %q", r.AlbumTitle)
+	}
+	problem = source + " no longer has " + what + " under the ID Autotaggerr holds."
+	if r.Name == "" {
+		problem += " Its title was not recorded before it went, and its " + source +
+			" page no longer exists."
+	}
+
+	var parts []string
+	if r.FilesOnDisk > 0 {
+		parts = append(parts, fmt.Sprintf("marks %s as needing re-identification", files))
+	}
+	if r.OwnedEdition {
+		parts = append(parts, "drops the owned edition, so the album stops counting it "+
+			"towards completeness")
+	}
+
+	switch {
+	case len(parts) > 0:
+		effect = "Approving " + strings.Join(parts, " and ") + "."
+		if r.FilesOnDisk > 0 {
+			effect += " The identifiers stay on the files."
+		}
+	case r.Wants == 0:
+		effect = "Nothing in your library refers to this ID any more: no files, no owned " +
+			"edition and no want. Approving only closes the entry."
+	default:
+		effect = "No files or owned edition refer to this ID, so approving changes nothing on disk."
+	}
+	if r.Wants > 0 {
+		effect += fmt.Sprintf(" %s this edition specifically and %s left alone — "+
+			"pick another edition for it on the album.",
+			plural(r.Wants, "want names", "wants name"), isAre(r.Wants))
+	}
+	if r.CatalogSelected {
+		effect += " The manager still has this edition selected for the album; " +
+			"choose another one there."
+	}
+	return problem, effect
+}
+
+func isAre(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
 }
 
 // diskSentence answers "do I have files for this?" — the question a retirement row
