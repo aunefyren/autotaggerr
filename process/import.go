@@ -56,9 +56,10 @@ const (
 	// ImportConflictOtherEdition: the album folder this file renders into already
 	// holds files of a different edition. The layout reads one folder as one edition —
 	// Lidarr's lookups, folder attach and the disc guard all do — so mixing two in it
-	// is never right, and Replace cannot fix it: replacing the same-named tracks would
-	// still leave the old edition's other tracks behind. The fix is an album folder
-	// template that tells editions apart, or removing the other edition first.
+	// is never right, and the row's Replace cannot fix it: replacing the same-named
+	// tracks would still leave the old edition's other tracks behind. The fix is to
+	// replace that edition whole (ImportReview, when it is the same album), an album
+	// folder template that tells editions apart, or removing the other edition first.
 	ImportConflictOtherEdition = "other_edition"
 	// ImportConflictUnidentified: the album folder holds audio files Autotaggerr has
 	// not identified — never processed, or unmatched — so their edition is unknown.
@@ -87,6 +88,9 @@ type ImportRow struct {
 	// for other_edition, which edition the folder already holds; for unidentified, how
 	// many files.
 	ConflictDetail string `json:"conflict_detail,omitempty"`
+	// ConflictReleases are, for other_edition, the MusicBrainz releases already in the
+	// album folder.
+	ConflictReleases []string `json:"conflict_releases,omitempty"`
 	// Replaces is every file importing this row removes: the one at Target, and any
 	// indexed copy of the same track elsewhere in the library.
 	Replaces []string `json:"replaces,omitempty"`
@@ -116,6 +120,49 @@ type ImportPlan struct {
 	// ReleaseGroup is the download's release group, as the review confirmed it ("" for
 	// none). Recorded on every imported file, and what {Release Group} renders.
 	ReleaseGroup string
+	// ReplaceEditions are other editions of this album the reviewer chose to replace
+	// (ImportReview.Replacing), and EditionFiles their files as the plan saw them: the
+	// job refuses to delete any file of theirs that is not among these.
+	ReplaceEditions []string
+	EditionFiles    []string
+}
+
+// ImportEdition is another edition of the album being imported that the library
+// already holds — what a reviewer may choose to replace.
+type ImportEdition struct {
+	MBReleaseID string `json:"mb_release_id"`
+	Label       string `json:"label"`
+	// Files are the edition's indexed files in this library, absolute; Folders the
+	// folders they are in, relative to the library root, with forward slashes.
+	Files   []string `json:"files"`
+	Folders []string `json:"folders"`
+	// SharesFolder: some of its files are in an album folder this import writes into,
+	// so under the library's naming the two cannot both be kept.
+	SharesFolder bool `json:"shares_folder"`
+}
+
+// ImportReview is an import planned with the album-level decision made: the rows,
+// every other edition of the album the library holds, and which of them the import
+// replaces.
+type ImportReview struct {
+	Rows      []ImportRow
+	Editions  []ImportEdition
+	Replacing []string
+}
+
+// ReplacingFiles is every file of the editions being replaced.
+func (rv ImportReview) ReplacingFiles() []string {
+	replacing := map[string]bool{}
+	for _, id := range rv.Replacing {
+		replacing[id] = true
+	}
+	var files []string
+	for _, edition := range rv.Editions {
+		if replacing[edition.MBReleaseID] {
+			files = append(files, edition.Files...)
+		}
+	}
+	return files
 }
 
 // ProposeImport maps sources onto a release's tracks by the folder-attach mapper and
@@ -133,6 +180,46 @@ func (r *Runner) ProposeImport(library models.Library, release models.MusicBrain
 // and what is in the way. It keeps each row's Replace and reads nothing but the disk
 // and the index.
 func (r *Runner) PlanImport(library models.Library, release models.MusicBrainzReleaseResponse, releaseGroup string, rows []ImportRow) []ImportRow {
+	return r.planImport(library, release, releaseGroup, rows, nil, nil)
+}
+
+// ReviewImport plans rows as PlanImport does, finds every other edition of the album
+// the library holds, and — for those of them named in replace — plans again as though
+// they were gone: their files are no conflict, since the import removes them whole.
+// A release in replace that is not another edition of this album here is ignored, so
+// a replacement is only ever of something the review offered.
+func (r *Runner) ReviewImport(library models.Library, release models.MusicBrainzReleaseResponse, releaseGroup string, rows []ImportRow, replace []string) ImportReview {
+	planned := r.PlanImport(library, release, releaseGroup, rows)
+	review := ImportReview{Rows: planned, Editions: r.otherEditions(library, release, planned)}
+	if len(replace) == 0 || len(review.Editions) == 0 {
+		return review
+	}
+	wanted := map[string]bool{}
+	for _, id := range replace {
+		wanted[strings.TrimSpace(id)] = true
+	}
+	replacing := map[string]bool{}
+	files := map[string]bool{}
+	for _, edition := range review.Editions {
+		if !wanted[edition.MBReleaseID] {
+			continue
+		}
+		replacing[edition.MBReleaseID] = true
+		review.Replacing = append(review.Replacing, edition.MBReleaseID)
+		for _, f := range edition.Files {
+			files[f] = true
+		}
+	}
+	if len(replacing) > 0 {
+		review.Rows = r.planImport(library, release, releaseGroup, rows, replacing, files)
+	}
+	return review
+}
+
+// planImport is PlanImport with editions being replaced: replacing are their release
+// IDs, which no longer count as another edition in the folder, and replacingFiles
+// their files, which no longer count as in the way at a target.
+func (r *Runner) planImport(library models.Library, release models.MusicBrainzReleaseResponse, releaseGroup string, rows []ImportRow, replacing, replacingFiles map[string]bool) []ImportRow {
 	naming := components.TaggerForLibrary(r.db, library).Naming()
 	readsAudio := modules.NamingUsesAudio(naming)
 	releaseGroup = strings.TrimSpace(releaseGroup)
@@ -140,7 +227,7 @@ func (r *Runner) PlanImport(library models.Library, release models.MusicBrainzRe
 	byTarget := map[string]int{}
 	// One answer per album folder: an import is one release, so this is almost always
 	// a single query.
-	folderEdition := map[string]string{}
+	folderEditions := map[string][]string{}
 	// The album folder of each row the index found no other edition in, for the
 	// unidentified-files check, which needs every target first.
 	albumDirs := make([]string, len(rows))
@@ -174,7 +261,7 @@ func (r *Runner) PlanImport(library models.Library, release models.MusicBrainzRe
 		// where under-reporting it costs a file.
 		byTarget[strings.ToLower(row.Target)]++
 
-		if _, err := os.Lstat(row.Target); err == nil {
+		if _, err := os.Lstat(row.Target); err == nil && !replacingFiles[row.Target] {
 			row.Conflict = ImportConflictExists
 			row.Replaces = append(row.Replaces, row.Target)
 		}
@@ -190,16 +277,21 @@ func (r *Runner) PlanImport(library models.Library, release models.MusicBrainzRe
 		}
 
 		albumDir := filepath.Join(library.Path, path.Artist, path.Album)
-		other, seen := folderEdition[albumDir]
+		others, seen := folderEditions[albumDir]
 		if !seen {
-			other = r.otherEditionIn(library, albumDir, release.ID)
-			folderEdition[albumDir] = other
+			for _, id := range r.editionsIn(library, albumDir, release.ID) {
+				if !replacing[id] {
+					others = append(others, id)
+				}
+			}
+			folderEditions[albumDir] = others
 		}
-		if other != "" {
+		if len(others) > 0 {
 			// Outranks exists and duplicate: consenting to either would replace some
 			// of the other edition's files and leave the rest mixed in with these.
 			row.Conflict = ImportConflictOtherEdition
-			row.ConflictDetail = other
+			row.ConflictDetail = editionLabel(others[0])
+			row.ConflictReleases = others
 		} else {
 			albumDirs[i] = albumDir
 		}
@@ -239,23 +331,85 @@ func (r *Runner) PlanImport(library models.Library, release models.MusicBrainzRe
 	return planned
 }
 
-// otherEditionIn describes a different edition the library already indexes inside an
-// album folder, or returns "" when there is none. Only indexed files are known; a
-// folder holding files Autotaggerr has never processed is not caught here.
-func (r *Runner) otherEditionIn(library models.Library, albumDir, releaseID string) string {
+// editionsIn lists the releases other than releaseID the library indexes inside an
+// album folder, in MBID order. Only indexed files are known; a folder holding files
+// Autotaggerr has never processed is not caught here.
+func (r *Runner) editionsIn(library models.Library, albumDir, releaseID string) []string {
 	prefix := albumDir + string(filepath.Separator)
 	var others []string
 	// A prefix compare rather than LIKE, so a % or _ in a folder name is not a wildcard.
 	r.db.Model(&models.LibraryItem{}).
 		Where("library_id = ? AND mb_release_id <> '' AND mb_release_id <> ?", library.ID, releaseID).
 		Where("SUBSTR(path, 1, ?) = ?", utf8.RuneCountInString(prefix), prefix).
-		Distinct().Limit(1).Pluck("mb_release_id", &others)
-	if len(others) == 0 {
-		return ""
+		Distinct().Order("mb_release_id").Pluck("mb_release_id", &others)
+	return others
+}
+
+// otherEditions lists the other editions of release's album that the library holds:
+// those the collection knows of, and those planned rows found in their album folder
+// that belong to the same release-group. A release in the folder from another album
+// altogether is not offered — replacing it would delete an album nobody asked about —
+// and so stays an other_edition conflict.
+func (r *Runner) otherEditions(library models.Library, release models.MusicBrainzReleaseResponse, planned []ImportRow) []ImportEdition {
+	group := release.ReleaseGroup.ID
+	if group == "" {
+		return nil
 	}
-	cached, ok := modules.CachedRelease(others[0])
+	inFolder := map[string]bool{}
+	for _, row := range planned {
+		for _, id := range row.ConflictReleases {
+			inFolder[id] = true
+		}
+	}
+	var candidates []string
+	// The collection is re-derived after every import and process, so it knows the
+	// editions in other folders; the rows know the ones in this import's way, which
+	// the collection may not have caught up with yet.
+	r.db.Model(&models.CollectionReleaseCopy{}).
+		Where("library_id = ? AND release_group_mb_id = ? AND release_mb_id <> ?", library.ID, group, release.ID).
+		Order("release_mb_id").Pluck("release_mb_id", &candidates)
+	seen := map[string]bool{}
+	for _, id := range candidates {
+		seen[id] = true
+	}
+	for id := range inFolder {
+		if !seen[id] {
+			if rg, ok := modules.CachedReleaseGroupID(id); ok && rg == group {
+				candidates = append(candidates, id)
+				seen[id] = true
+			}
+		}
+	}
+
+	var editions []ImportEdition
+	for _, id := range candidates {
+		edition := ImportEdition{MBReleaseID: id, Label: editionLabel(id), SharesFolder: inFolder[id]}
+		r.db.Model(&models.LibraryItem{}).Where("library_id = ? AND mb_release_id = ?", library.ID, id).
+			Order("path").Pluck("path", &edition.Files)
+		if len(edition.Files) == 0 {
+			continue // the collection had not caught up with its removal
+		}
+		folders := map[string]bool{}
+		for _, f := range edition.Files {
+			rel, err := filepath.Rel(library.Path, filepath.Dir(f))
+			if err != nil {
+				rel = filepath.Dir(f)
+			}
+			if rel = filepath.ToSlash(rel); !folders[rel] {
+				folders[rel] = true
+				edition.Folders = append(edition.Folders, rel)
+			}
+		}
+		editions = append(editions, edition)
+	}
+	return editions
+}
+
+// editionLabel names a release for a sentence: "Album (2011, GB, remaster)".
+func editionLabel(id string) string {
+	cached, ok := modules.CachedRelease(id)
 	if !ok {
-		return "another edition (" + others[0] + ")"
+		return "another edition (" + id + ")"
 	}
 	parts := []string{}
 	for _, p := range []string{modules.YearOf(cached.Date), cached.Country, cached.Disambiguation} {
@@ -320,7 +474,7 @@ func unidentifiedMessage(row ImportRow) string {
 }
 
 func otherEditionMessage(row ImportRow) string {
-	return fmt.Sprintf("%s goes into a folder that already holds %s — add an edition token such as {Edition Year} or {Edition Disambiguation} to the album folder template, or remove that edition first",
+	return fmt.Sprintf("%s goes into a folder that already holds %s — replace that edition, add an edition token such as {Edition Year} or {Edition Disambiguation} to the album folder template, or remove that edition first",
 		filepath.Base(row.Source), row.ConflictDetail)
 }
 
@@ -463,7 +617,26 @@ func (r *Runner) importNow(plan ImportPlan, title string) {
 			approved[path] = true
 		}
 	}
-	rows := r.PlanImport(plan.Library, plan.Release, plan.ReleaseGroup, plan.Rows)
+	review := r.ReviewImport(plan.Library, plan.Release, plan.ReleaseGroup, plan.Rows, plan.ReplaceEditions)
+	rows := review.Rows
+	// The editions being replaced, as they are now: a file of theirs the reviewer did not
+	// see is not deleted, and the import does not start, since it would leave that file
+	// mixed in with this edition.
+	editionFiles := review.ReplacingFiles()
+	reviewedEdition := map[string]bool{}
+	for _, path := range plan.EditionFiles {
+		reviewedEdition[path] = true
+	}
+	for _, path := range editionFiles {
+		if !reviewedEdition[path] {
+			if plan.Download != nil {
+				r.setDownloadGroup(*plan.Download, models.DownloadGroupFailed)
+			}
+			msg := fmt.Sprintf("%s, of the edition being replaced, appeared since the import was reviewed — review the import again", path)
+			events.Finish(r.db, event, models.EventStatusError, msg, map[string]any{"error": msg})
+			return
+		}
+	}
 
 	var todo []ImportRow
 	for _, row := range rows {
@@ -526,7 +699,7 @@ func (r *Runner) importNow(plan ImportPlan, title string) {
 			sourceDirs[filepath.Dir(row.Source)] = true
 		}
 		targetDirs[filepath.Dir(row.Target)] = true
-		replaced += r.removeReplaced(row)
+		replaced += r.removeReplaced(plan.Library, row)
 
 		track, _ := modules.FindReleaseTrack(plan.Release, row.MBReleaseTrackID)
 		indexed, err := r.recordImportedItem(plan.Library, plan.Release.ID, track, row.Target, plan.ReleaseGroup)
@@ -554,6 +727,25 @@ func (r *Runner) importNow(plan ImportPlan, title string) {
 
 	for dir := range sourceDirs {
 		modules.RemoveEmptyDirs(dir, plan.Root)
+	}
+
+	// The replaced edition goes only once every file of this one is in place: a half-done
+	// import must not cost the album it was replacing.
+	var editionWarning string
+	if len(editionFiles) > 0 {
+		if len(failed) == 0 && !stopped {
+			replaced += r.removeEdition(plan.Library, editionFiles, todo)
+		} else {
+			left := 0
+			for _, path := range editionFiles {
+				if !isImportTarget(path, todo) {
+					left++
+				}
+			}
+			if left > 0 {
+				editionWarning = fmt.Sprintf("Not every file was imported, so the %d %s of the edition being replaced were kept — remove them, or import again", left, pluralFiles(left))
+			}
+		}
 	}
 
 	// The album is new to the collection's disk view; re-derive the artist it belongs
@@ -615,6 +807,10 @@ func (r *Runner) importNow(plan ImportPlan, title string) {
 		"files_replaced": replaced,
 		"errors":         len(failed) + tagFailures,
 	}
+	if len(review.Replacing) > 0 {
+		details["replaced_editions"] = review.Replacing
+	}
+	addWarnings(details, editionWarning)
 	if scanErr != nil {
 		addWarnings(details, "The files were imported, but the collection could not be updated: "+scanErr.Error())
 	}
@@ -678,23 +874,65 @@ func importRowReady(row ImportRow, approved map[string]bool) error {
 // it deleted. It returns how many files the row replaced in all.
 //
 // It runs only after the new file is in place, so a failed transfer never costs the
-// file it would have replaced.
-func (r *Runner) removeReplaced(row ImportRow) int {
+// file it would have replaced. A folder the removal leaves empty is removed too, up to
+// the library root — a copy of the track elsewhere is often the last file of its folder.
+func (r *Runner) removeReplaced(library models.Library, row ImportRow) int {
 	count := 0
 	for _, path := range row.Replaces {
 		count++
 		if path == row.Target {
 			continue
 		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := r.deleteLibraryFile(library, path); err != nil {
 			logger.Log.Warnf("import: could not remove %s, which %s replaced: %s", path, row.Target, err.Error())
 			count--
-			continue
 		}
-		r.db.Where("path = ?", path).Delete(&models.LibraryItem{})
-		r.db.Where("path = ?", path).Delete(&models.TrackTempo{})
 	}
 	return count
+}
+
+// deleteLibraryFile removes a library file the import replaced, every row keyed by its
+// path (index, tempo, fingerprint lookup), and the folders that leaves empty, up to —
+// never including — the library root. A file already gone is not an error.
+func (r *Runner) deleteLibraryFile(library models.Library, path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	r.db.Where("path = ?", path).Delete(&models.LibraryItem{})
+	r.db.Where("path = ?", path).Delete(&models.TrackTempo{})
+	r.db.Where("path = ?", path).Delete(&models.AcoustIDLookup{})
+	modules.RemoveEmptyDirs(filepath.Dir(path), library.Path)
+	return nil
+}
+
+// removeEdition deletes the files of an edition this import replaced, with every row
+// keyed by their paths, and the folders that leaves empty up to the library root. A
+// file this import wrote over is already replaced — its index row was re-used for the
+// new file — and is only counted. It returns how many files were replaced.
+func (r *Runner) removeEdition(library models.Library, files []string, imported []ImportRow) int {
+	count := 0
+	for _, path := range files {
+		if isImportTarget(path, imported) {
+			count++
+			continue
+		}
+		if err := r.deleteLibraryFile(library, path); err != nil {
+			logger.Log.Warnf("import: could not remove %s, of the edition it replaced: %s", path, err.Error())
+			continue
+		}
+		count++
+	}
+	return count
+}
+
+// isImportTarget reports whether a path is where one of these rows put its file.
+func isImportTarget(path string, rows []ImportRow) bool {
+	for _, row := range rows {
+		if row.Target == path {
+			return true
+		}
+	}
+	return false
 }
 
 // recordImportedItem writes the index row for an imported file: pinned to the track

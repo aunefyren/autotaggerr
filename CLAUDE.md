@@ -40,6 +40,15 @@ runtime dependency). Go 1.26 is the module target.
 are done with it. A demo found already running (`tools/demo`, the `autotaggerr` binary under the demo
 directory, ports 8090/8091) may be killed without asking, e.g. to restart it on the current code.
 
+**Verify UI changes in a browser with Playwright.** A global Playwright is installed (CLI `playwright`,
+Node module at `$(npm root -g)/playwright`, Chromium in `~/.cache/ms-playwright`) — nothing to
+install. A typecheck is not a UI check: for any `webui/` change, start a demo, drive the actual flow
+(sign in as admin/admin, open the modal, click the choice), screenshot it, and read the PNGs. Keep
+these one-off scripts outside the repo (the session scratchpad); load the module with
+`createRequire(import.meta.url)(execSync("npm root -g").toString().trim() + "/playwright")`. For a
+whole-app smoke pass, the repo's own tour (`make tour`, [docs/demo.md](docs/demo.md)) visits every
+page. Say in the summary what was looked at, and what was not.
+
 **Git is owned by the human.** Do not stage, commit, push, branch, or otherwise touch git state
 — the maintainer handles all version control. Make and verify changes in the working tree only.
 

@@ -224,3 +224,50 @@ func TestSearchArtistInfoForAnyArtist(t *testing.T) {
 		t.Errorf("collection route for an unknown artist = %d, want 404", w.Code)
 	}
 }
+
+// The preview lists the other editions of the album the library holds, and echoes
+// which of them the import, as asked, replaces — only ones it offered.
+func TestImportPreviewOffersOtherEditions(t *testing.T) {
+	r, api := setupAPI(t)
+	token := loginToken(t, r)
+	root, file := importSource(t)
+	api.Meta = &fakeMeta{getRelease: func(string) (models.MusicBrainzReleaseResponse, error) {
+		credit := []models.ArtistCredit{{Name: "Band", Artist: models.Artist{ID: "a", Name: "Band"}}}
+		return models.MusicBrainzReleaseResponse{
+			ID: "rel-1", Title: "Album", Date: "2001", ArtistCredit: credit,
+			ReleaseGroup: models.ReleaseGroup{ID: "rg", Title: "Album", FirstReleaseDate: "2001", ArtistCredit: credit},
+			Media:        []models.MusicBrainzMedia{{Position: 1, Tracks: []models.Track{{ID: "trk-1", Title: "Song", Position: 1, Number: "1"}}}},
+		}, nil
+	}}
+	library := models.Library{Name: "Music", Path: t.TempDir(), Enabled: true}
+	if err := api.DB.Create(&library).Error; err != nil {
+		t.Fatal(err)
+	}
+	oldFile := filepath.Join(library.Path, "Band", "Album (2001) [Japan]", "01 Song.flac")
+	if err := api.DB.Create(&models.LibraryItem{LibraryID: library.ID, Path: oldFile, MBReleaseID: "rel-2", MBReleaseTrackID: "trk-2-1"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := api.DB.Create(&models.CollectionReleaseCopy{ReleaseMBID: "rel-2", LibraryID: library.ID, ReleaseGroupMBID: "rg", Files: 1, OwnedTracks: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	body := map[string]any{"library_id": library.ID, "mb_release_id": "rel-1", "root": root, "sources": []string{file}}
+	preview := decodeJSON[map[string]any](t, r, "POST", "/api/v1/import/preview", token, body)
+	editions, _ := preview["other_editions"].([]any)
+	if len(editions) != 1 {
+		t.Fatalf("other_editions = %v", preview["other_editions"])
+	}
+	edition := editions[0].(map[string]any)
+	if edition["mb_release_id"] != "rel-2" || edition["shares_folder"] != false || edition["folders"].([]any)[0] != "Band/Album (2001) [Japan]" {
+		t.Errorf("edition = %v", edition)
+	}
+	if replacing, _ := preview["replace_editions"].([]any); len(replacing) != 0 {
+		t.Errorf("nothing asked, replace_editions = %v", replacing)
+	}
+
+	body["replace_editions"] = []string{"rel-2", "rel-unknown"}
+	preview = decodeJSON[map[string]any](t, r, "POST", "/api/v1/import/preview", token, body)
+	if replacing, _ := preview["replace_editions"].([]any); len(replacing) != 1 || replacing[0] != "rel-2" {
+		t.Errorf("replace_editions = %v, want only the offered rel-2", preview["replace_editions"])
+	}
+}

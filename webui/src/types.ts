@@ -477,10 +477,24 @@ export interface ImportRow {
   conflict?: ImportConflict;
   /** For other_edition: which edition the album folder already holds; for unidentified, how many files. */
   conflict_detail?: string;
+  /** For other_edition: the MusicBrainz releases already in the album folder. */
+  conflict_releases?: string[];
   /** Every file importing this row would remove. */
   replaces?: string[];
   replace?: boolean;
   error?: string;
+}
+
+/** Another edition of the album being imported that the library already holds. */
+export interface ImportEdition {
+  mb_release_id: string;
+  label: string;
+  /** Its indexed files in this library, absolute. */
+  files: string[];
+  /** The folders they are in, relative to the library root. */
+  folders: string[];
+  /** It sits in an album folder this import writes into, so both cannot be kept. */
+  shares_folder: boolean;
 }
 
 export interface ImportPreview {
@@ -489,6 +503,10 @@ export interface ImportPreview {
   rows: ImportRow[];
   /** Why the import cannot run as it stands; empty when it can. */
   problem: string;
+  /** Every other edition of this album the library holds. */
+  other_editions: ImportEdition[];
+  /** Which of them the import, as planned, replaces whole. */
+  replace_editions: string[];
 }
 
 /** Whether fingerprint identification can run at all, and if not, why. */

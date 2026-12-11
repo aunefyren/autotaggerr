@@ -8,6 +8,7 @@ import {
   DownloadScan,
   DownloadsList,
   ImportGroup,
+  ImportEdition,
   ImportPreview,
   ImportRow,
   ImportScan,
@@ -698,6 +699,11 @@ function ImportModal({
   // shows it to be confirmed. Sent with every plan, since {Release Group} can be in
   // where a file goes.
   const [releaseGroup, setReleaseGroup] = useState(group.release_group ?? "");
+  // The album-level decision: replace the other editions of this album the library
+  // holds, or keep them. Kept unless chosen; a new release starts undecided again.
+  const [replaceEditions, setReplaceEditions] = useState(false);
+  const replacing = (p: ImportPreview | null, replace = replaceEditions) =>
+    replace && p ? p.other_editions.map((e) => e.mb_release_id) : [];
 
   const base = { library_id: library.id, root };
   const downloadRef = download ? { download_id: download.id, download_folder: download.folder } : {};
@@ -705,6 +711,7 @@ function ImportModal({
   const review = async (mbid: string) => {
     setLoading(true);
     try {
+      setReplaceEditions(false);
       setPreview(await api.post<ImportPreview>("/import/preview", { ...base, mb_release_id: mbid, release_group: releaseGroup, sources: group.files }));
       setStep("review");
     } catch (e) {
@@ -723,11 +730,19 @@ function ImportModal({
 
   // Every edit is planned again by the server, which owns where a file goes and what is
   // in its way — the table never computes a target or a conflict of its own.
-  const replan = async (rows: ImportRow[], group = releaseGroup) => {
+  const replan = async (rows: ImportRow[], group = releaseGroup, replace = replaceEditions) => {
     if (!preview) return;
     setPreview({ ...preview, rows });
     try {
-      setPreview(await api.post<ImportPreview>("/import/preview", { ...base, mb_release_id: preview.release.mb_id, release_group: group, rows }));
+      setPreview(
+        await api.post<ImportPreview>("/import/preview", {
+          ...base,
+          mb_release_id: preview.release.mb_id,
+          release_group: group,
+          rows,
+          replace_editions: replacing(preview, replace),
+        }),
+      );
     } catch (e) {
       toast("err", errMsg(e));
     }
@@ -739,7 +754,15 @@ function ImportModal({
     if (!preview) return;
     setBusy(true);
     try {
-      await api.post("/import", { ...base, ...downloadRef, mb_release_id: preview.release.mb_id, release_group: releaseGroup, mode, rows: preview.rows });
+      await api.post("/import", {
+        ...base,
+        ...downloadRef,
+        mb_release_id: preview.release.mb_id,
+        release_group: releaseGroup,
+        mode,
+        rows: preview.rows,
+        replace_editions: replacing(preview),
+      });
       onQueued();
     } catch (e) {
       toast("err", errMsg(e));
@@ -792,6 +815,11 @@ function ImportModal({
               replan(preview.rows, value);
             }}
             onEdit={editRow}
+            replaceEditions={replaceEditions}
+            onReplaceEditions={(value) => {
+              setReplaceEditions(value);
+              replan(preview.rows, releaseGroup, value);
+            }}
             onChangeRelease={() => setStep("identify")}
             onCancel={onClose}
             onSubmit={submit}
@@ -1252,6 +1280,63 @@ function ReleaseGroupField({ value, parsed, disabled, onCommit }: { value: strin
   );
 }
 
+/**
+ * The album-level decision: the library already holds other editions of this album.
+ * Keeping both is the default where the naming gives each its own folder; where it puts
+ * them in one, the only ways on are to replace them or to change the template.
+ */
+function OtherEditions({
+  editions,
+  replace,
+  busy,
+  onChange,
+}: {
+  editions: ImportEdition[];
+  replace: boolean;
+  busy: boolean;
+  onChange: (replace: boolean) => void;
+}) {
+  const sharesFolder = editions.some((e) => e.shares_folder);
+  const files = editions.flatMap((e) => e.files);
+  const one = editions.length === 1;
+  return (
+    <div className="selected-bar stack" style={{ alignItems: "stretch", gap: 8 }}>
+      <span className="eyebrow">{one ? "Another edition is already in this library" : `${editions.length} other editions are already in this library`}</span>
+      {editions.map((e) => (
+        <div key={e.mb_release_id} className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+          <span style={{ fontWeight: 600 }}>{e.label}</span>
+          <span className="dim" style={{ fontSize: 11 }}>
+            {e.files.length} file{e.files.length === 1 ? "" : "s"} in <span className="mono">{e.folders.join(", ")}</span>
+          </span>
+          <MBLink entity="release" mbid={e.mb_release_id} />
+        </div>
+      ))}
+      <div className="row" style={{ gap: 16, flexWrap: "wrap" }} role="radiogroup" aria-label="What happens to the other editions">
+        <label className="row" style={{ gap: 6, cursor: sharesFolder ? "not-allowed" : "pointer", opacity: sharesFolder ? 0.6 : undefined }}>
+          <input type="radio" name="import-editions" checked={!replace && !sharesFolder} disabled={busy || sharesFolder} onChange={() => onChange(false)} />
+          <span>Keep both</span>
+        </label>
+        <label className="row replace-consent" title={`Deletes ${files.join(", ")}`}>
+          <input type="radio" name="import-editions" checked={replace} disabled={busy} onChange={() => onChange(true)} />
+          Replace {one ? "it" : "them"} — deletes {files.length} file{files.length === 1 ? "" : "s"}
+        </label>
+      </div>
+      <span className="dim" style={{ fontSize: 11 }}>
+        {replace ? (
+          "Removed only once every file of this import is in place; folders left empty are cleaned up."
+        ) : sharesFolder ? (
+          <>
+            Both cannot be kept: the album folder template puts them in one folder. Add an edition token such as{" "}
+            <span className="mono">{"{Edition Year}"}</span> to tell them apart.
+          </>
+        ) : (
+          "Each edition keeps its own folder."
+        )}
+      </span>
+    </div>
+  );
+}
+
 function Review({
   group,
   preview,
@@ -1262,6 +1347,8 @@ function Review({
   releaseGroup,
   onReleaseGroup,
   onEdit,
+  replaceEditions,
+  onReplaceEditions,
   onChangeRelease,
   onCancel,
   onSubmit,
@@ -1277,11 +1364,17 @@ function Review({
   busy: boolean;
   onMode: (m: "move" | "copy") => void;
   onEdit: (source: string, patch: Partial<ImportRow>) => void;
+  /** Whether the other editions of the album are replaced, and the choice changing. */
+  replaceEditions: boolean;
+  onReplaceEditions: (replace: boolean) => void;
   onChangeRelease: () => void;
   onCancel: () => void;
   onSubmit: () => void;
 }) {
   const rows = preview.rows;
+  const editionFiles = preview.replace_editions.length > 0
+    ? preview.other_editions.reduce((n, e) => n + e.files.length, 0)
+    : 0;
   const multiDisc = preview.tracks.some((t) => t.medium !== preview.tracks[0]?.medium);
   const chosen = rows.filter((r) => r.mb_release_track_id);
   const replacing = chosen.filter((r) => r.conflict && r.replace).reduce((n, r) => n + (r.replaces?.length ?? 0), 0);
@@ -1290,6 +1383,7 @@ function Review({
     `${chosen.length} file${chosen.length === 1 ? "" : "s"}`,
     mode === "move" ? "moved" : "copied",
     replacing > 0 ? `${replacing} replaced` : "",
+    editionFiles > 0 ? `edition replaced (${editionFiles} file${editionFiles === 1 ? "" : "s"})` : "",
     rows.length > chosen.length ? `${rows.length - chosen.length} skipped` : "",
   ]
     .filter(Boolean)
@@ -1312,6 +1406,10 @@ function Review({
       </div>
 
       <ReleaseGroupField value={releaseGroup} parsed={group.release_group ?? ""} disabled={busy} onCommit={onReleaseGroup} />
+
+      {preview.other_editions.length > 0 && (
+        <OtherEditions editions={preview.other_editions} replace={replaceEditions} busy={busy} onChange={onReplaceEditions} />
+      )}
 
       <div className="dim" style={{ fontSize: 12, maxWidth: "68ch" }}>
         Check every row. Set a row to <em>Skip</em> if you are not sure what it is.
@@ -1369,8 +1467,12 @@ function Review({
                             <Pill kind={conflict.kind}>{conflict.label}</Pill>
                             {r.conflict === "other_edition" && (
                               <span className="help-err" style={{ fontSize: 11 }}>
-                                {r.conflict_detail} is already there. Add an edition token such as{" "}
-                                <span className="mono">{"{Edition Year}"}</span> to the album folder template, or remove that edition first.
+                                {r.conflict_detail} is already there.{" "}
+                                {preview.other_editions.some((e) => r.conflict_releases?.includes(e.mb_release_id))
+                                  ? "Replace that edition above, add"
+                                  : "It is not an edition of this album, so it cannot be replaced here. Add"}{" "}
+                                an edition token such as <span className="mono">{"{Edition Year}"}</span> to the album folder
+                                template, or remove it first.
                               </span>
                             )}
                             {r.conflict === "unidentified" && (

@@ -115,6 +115,9 @@ type importRequest struct {
 	// ReleaseGroup is the download's release group as the review has it ("" for none),
 	// for the {Release Group} naming token and the index.
 	ReleaseGroup string `json:"release_group"`
+	// ReplaceEditions are the other editions of the album, as the preview listed them,
+	// that the import replaces whole.
+	ReplaceEditions []string `json:"replace_editions"`
 }
 
 // importContext validates everything a preview and an import share, and loads the
@@ -188,12 +191,12 @@ func (a *API) importPreview(c *gin.Context) {
 		return
 	}
 
-	var rows []process.ImportRow
-	if len(in.Rows) > 0 {
-		rows = a.Scan.PlanImport(library, release, in.ReleaseGroup, in.Rows)
-	} else {
+	rows := in.Rows
+	if len(rows) == 0 {
 		rows = a.Scan.ProposeImport(library, release, in.ReleaseGroup, in.Sources)
 	}
+	review := a.Scan.ReviewImport(library, release, in.ReleaseGroup, rows, in.ReplaceEditions)
+	rows = review.Rows
 	problem := ""
 	if err := process.CheckImportPlan(rows); err != nil {
 		problem = err.Error()
@@ -209,6 +212,10 @@ func (a *API) importPreview(c *gin.Context) {
 		"tracks":  modules.ReleaseTracks(release),
 		"rows":    rows,
 		"problem": problem,
+		// Every other edition of the album this library holds, and which of them the
+		// import, as asked, replaces.
+		"other_editions":   nonNilEditions(review.Editions),
+		"replace_editions": nonNilStrings(review.Replacing),
 	})
 }
 
@@ -237,14 +244,17 @@ func (a *API) importFiles(c *gin.Context) {
 		return
 	}
 
+	review := a.Scan.ReviewImport(library, release, in.ReleaseGroup, in.Rows, in.ReplaceEditions)
 	plan := process.ImportPlan{
 		Library: library,
 		Release: release,
 		Root:    root,
 		Mode:    mode,
-		Rows:    a.Scan.PlanImport(library, release, in.ReleaseGroup, in.Rows),
+		Rows:    review.Rows,
 		// Trimmed by the plan; kept as sent so the job records what was reviewed.
-		ReleaseGroup: strings.TrimSpace(in.ReleaseGroup),
+		ReleaseGroup:    strings.TrimSpace(in.ReleaseGroup),
+		ReplaceEditions: review.Replacing,
+		EditionFiles:    review.ReplacingFiles(),
 	}
 	if in.DownloadID != nil {
 		plan.Download = &process.ImportDownload{ItemID: *in.DownloadID, Folder: filepath.Clean(in.DownloadFolder)}
@@ -254,6 +264,20 @@ func (a *API) importFiles(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{"queued": true})
+}
+
+func nonNilEditions(editions []process.ImportEdition) []process.ImportEdition {
+	if editions == nil {
+		return []process.ImportEdition{}
+	}
+	return editions
+}
+
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
 }
 
 type folderSuggestion struct {

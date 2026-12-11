@@ -110,7 +110,7 @@ the reason, rather than leaving them out.
 | `exists` | a file is already at the target path | Replace, or skip |
 | `duplicate` | the library already indexes this track *of this edition* at another path — an MP3 being upgraded to FLAC | Replace, or skip |
 | `clash` | two files of this import render one target | fix the mapping or skip one; Replace cannot fix it |
-| `other_edition` | the album folder the file renders into already holds indexed files of a *different* edition | an album folder template that tells editions apart, or remove that edition first; Replace cannot fix it |
+| `other_edition` | the album folder the file renders into already holds indexed files of a *different* edition | **Replace edition** (below) when it is this album's; otherwise an album folder template that tells editions apart, or remove that edition first; the row's Replace cannot fix it |
 | `unidentified` | the album folder holds audio files Autotaggerr has not identified (never processed, or unmatched), other than this import's own targets | process the library so they are identified — then the check is `other_edition` or nothing — or remove them; Replace cannot fix it |
 
 Clash detection ignores case, so two targets that differ only in case on a case-insensitive
@@ -132,6 +132,36 @@ row's ordinary `exists`, which Replace settles without leaving anything mixed in
 check runs after every target is known. Auto-import goes through the same check, so it never mixes
 editions either.
 See [naming.md](naming.md#two-editions-of-one-album) for the tokens that keep them apart.
+
+## Replacing an edition
+
+Most libraries hold one edition of an album, so a second one is usually meant to **replace** the
+first rather than sit beside it. That is an album-level decision, not a row's, so the review asks it
+once, above the table, whenever the library already holds another edition of the release-group
+being imported (`Runner.ReviewImport`, returned by the preview as `other_editions`):
+
+- **Keep both** — what an import does unless asked. Possible only when the naming gives each its
+  own folder; where it renders both into one, the choice is disabled and says why (the folder
+  rule above), so the way on is to replace or to add an edition token.
+- **Replace it** — in `--danger-text`, with every file it deletes in the `title`. The request names
+  the editions (`replace_editions`); the plan then treats them as gone: their files are no
+  `other_edition`, and one at a target is no `exists`, since the edition's consent covers it.
+
+Which editions are offered: those the collection lists for this library and release-group
+(`CollectionReleaseCopy`), plus any release found in this import's album folder that belongs to the
+same release-group (the collection may not have caught up with it yet). A release of **another
+album** that happens to render the same folder is never offered — replacing it would delete an
+album nobody asked about — and stays a plain `other_edition`. Unidentified files stay
+`unidentified`: their edition is unknown, so they are not part of any edition to replace.
+
+The job keeps the rules the row's Replace keeps. It reviews again when it runs, and refuses to start
+if the edition has a file the review did not list (`ImportPlan.EditionFiles`) — deleting it unseen
+is not allowed, and leaving it would mix editions. The old edition's files are removed only **after
+every file of this import is in place**: a file at a target is overwritten in place (its index row
+re-used), and the rest are deleted with every row keyed by their path, folders left empty removed up
+to the library root. An import that fails a file or is stopped keeps what is left of the old edition
+and says so as a warning on the event. **Auto-import never replaces an edition**: that is a
+reviewer's decision, so such an album still waits for review.
 
 **Replace is per row consent**, a checkbox in `--danger-text` whose `title` lists every file it
 deletes, and `CheckImportPlan` refuses any conflict without it. The review table is the
@@ -165,7 +195,9 @@ with space. `utilities.FreeBytes` and `SameFilesystem` are build-tagged (`statfs
    tagged once it lands, and tagging a hardlink rewrites the other name's file too — a seeding
    torrent's, typically.
 2. **Remove what it replaced**, only after the new file is in place: other files are deleted with
-   their index and tempo rows; the row at the target itself is re-used, so it keeps its ID.
+   every row keyed by their path (index, tempo, fingerprint lookup), and a folder that leaves empty
+   goes too, up to the library root (a copy of the track elsewhere is often its folder's last file);
+   the row at the target itself is re-used, so it keeps its ID.
 3. **Index** the file pinned to the chosen track, with its audio hash recorded
    (`PinnedAudioHash`) — the same row `saveCorrelation` writes for an attach.
 4. **Tag** it through `retagItem`. A file whose tags fail is still imported and indexed with no
@@ -200,6 +232,8 @@ job stops between files, never inside a transfer.
 
 ## Tests
 
+`process/import_edition_test.go` (replacing an edition in the folder and in another, the unreviewed
+file refusal, a partial import keeping the old edition, another album never offered),
 `modules/import_test.go` (grouping, the agreed release ID against real tagged FLACs, transfer and
 its atomic replace, empty-folder cleanup, `PathWithin`), `process/import_test.go` (move, tag, pin
 and event end to end; copy; replace only with consent, re-using the target's row; clash; the

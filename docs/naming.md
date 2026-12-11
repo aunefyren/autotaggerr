@@ -78,7 +78,9 @@ so the album level also has `{Edition Year}`, `{Edition Country}` (MusicBrainz's
 Nothing is added to the default: it is Lidarr's, a Lidarr-named library has to preview as unchanged,
 and one edition per album is what most libraries hold. Instead the import refuses to put a second
 edition in a folder that already holds one (`other_edition`, see
-[import.md](import.md#conflicts-and-what-replace-means)), naming the tokens above as the fix.
+[import.md](import.md#conflicts-and-what-replace-means)), offering to replace the edition already
+there — the usual intent in a one-edition library — or naming the tokens above, to keep both
+([import.md](import.md#replacing-an-edition)).
 
 ## Tokens read from the file
 

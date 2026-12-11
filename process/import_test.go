@@ -153,7 +153,8 @@ func TestImportCopyLeavesTheSource(t *testing.T) {
 
 // TestImportReplacesOnlyWhatWasReviewed: a file at the target and an indexed copy of
 // the same track elsewhere are both conflicts. Without consent the plan is refused;
-// with it, both go and the target's index row is kept.
+// with it, both go — the copy's emptied folder with it — and the target's index row is
+// kept.
 func TestImportReplacesOnlyWhatWasReviewed(t *testing.T) {
 	w := newImportWorld(t)
 	atTarget := synthFlacAt(t, filepath.Join(w.library.Path, "Band", "Album (2001)", "01 Song One.flac"))
@@ -179,6 +180,12 @@ func TestImportReplacesOnlyWhatWasReviewed(t *testing.T) {
 
 	if _, err := os.Stat(elsewhere); !os.IsNotExist(err) {
 		t.Error("the replaced copy elsewhere should be deleted")
+	}
+	if _, err := os.Stat(filepath.Dir(elsewhere)); !os.IsNotExist(err) {
+		t.Error("the folder the replaced copy left empty should be removed")
+	}
+	if _, err := os.Stat(filepath.Join(w.library.Path, "Band")); err != nil {
+		t.Error("a folder still holding files stays")
 	}
 	var count int64
 	w.db.Model(&models.LibraryItem{}).Where("path = ?", elsewhere).Count(&count)
