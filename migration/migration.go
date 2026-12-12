@@ -301,7 +301,13 @@ func repairable(db *gorm.DB, m models.MusicbrainzMigration) bool {
 		}
 		return true
 	}
-	return rg.InCatalog
+	if !rg.InCatalog {
+		return false
+	}
+	// Listed, but only a Lidarr can be asked to refresh: without one the repair
+	// pass never stamps this row, and holding it for that stamp would hold it forever.
+	live, err := collection.LidarrCanList(db)
+	return err != nil || live
 }
 
 // remember captures, while the album's collection row still exists, whose album a

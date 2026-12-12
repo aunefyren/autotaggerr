@@ -180,6 +180,10 @@ func TestMigrationPolicyEndpoint(t *testing.T) {
 func TestApproveBlockedAlbumAsksTheManager(t *testing.T) {
 	r, api := setupAPI(t)
 	token := loginToken(t, r)
+	if err := api.DB.Create(&models.Manager{Name: "Lidarr", Type: models.ManagerTypeLidarr, Enabled: true,
+		LidarrBaseURL: "http://127.0.0.1:1", LidarrAPIKey: "k"}).Error; err != nil {
+		t.Fatalf("create Lidarr manager: %v", err)
+	}
 	// The approve queues the repair job, which writes events and drains migrations in
 	// the background. Left running, it outlives the test and races TempDir's cleanup
 	// (CI: "directory not empty"). Registered after setupAPI so it runs first. Not in
@@ -243,6 +247,10 @@ func TestApproveBlockedAlbumAsksTheManager(t *testing.T) {
 func TestListMigrationsExplainsItself(t *testing.T) {
 	r, api := setupAPI(t)
 	token := loginToken(t, r)
+	if err := api.DB.Create(&models.Manager{Name: "Lidarr", Type: models.ManagerTypeLidarr, Enabled: true,
+		LidarrBaseURL: "http://127.0.0.1:1", LidarrAPIKey: "k"}).Error; err != nil {
+		t.Fatalf("create Lidarr manager: %v", err)
+	}
 
 	if err := api.DB.Create(&models.CollectionReleaseGroup{
 		MBID: "rg-ghost", ArtistMBID: "artist-1", Title: "Heatstroke", InCatalog: true,

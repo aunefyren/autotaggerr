@@ -402,8 +402,9 @@ on the ceremony of having tried one:
 - **The manager has been asked** (`RepairAttemptedAt`). It re-read the artist and either corrected
   the ID or stopped listing the album, so a row still pointing at an unresolvable ID is genuinely
   dead.
-- **No manager lists the album** (`migration.repairable`, which is the live `in_catalog` flag). Then
-  there is nobody to ask and nothing to recover.
+- **No manager lists the album** (`migration.repairable`, which is the live `in_catalog` flag, read
+  only while a Lidarr exists to be asked; see [When nobody can be asked](#when-nobody-can-be-asked)).
+  Then there is nobody to ask and nothing to recover.
 
 The second condition is not a refinement; without it the rule **deadlocked**. The repair pass takes
 its candidates from `collection.GhostReleaseGroups`, which selects albums a manager *still lists*, so
@@ -631,6 +632,16 @@ with refresh off on the one holding the artist and on on another, the button was
 nothing, which is the very case the check exists for. An artist with no files in a Lidarr library
 falls back to every manager: its ghost albums are catalog rows, and any of them may be the one
 listing them.
+
+**With no Lidarr there is nobody to ask, and nothing to wait for.** The catalog blocks a retirement
+only while an enabled, configured Lidarr manager exists (`collection.LidarrCanList`): only a Lidarr
+sync can put a retired row back, and only a Lidarr can be asked to refresh. Without one, `in_catalog`
+is either the native catalog (MusicBrainz's own discography, which is what just answered 404) or what
+a removed Lidarr last wrote, which nothing will ever sync again. Neither is an objection, so the row
+offers a plain **Apply**. It used to offer *Ask the manager*, which queued a repair that talks only
+to Lidarr, asked nobody, and left the row as it was. `needs_manager_refresh` is set only when the
+blocker is that catalog claim (`collection.CatalogClaim`), never because `in_catalog` happens to be
+true beside a want.
 
 ### Repairing from the artist page
 

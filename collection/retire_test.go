@@ -47,6 +47,7 @@ func TestRetireRemovesRepairedAwayGroup(t *testing.T) {
 // The refusal has to name the fix, because the user's next move is in the manager.
 func TestRetireRefusesGroupStillInCatalog(t *testing.T) {
 	db := testDB(t)
+	seedLidarr(t, db)
 	storeGroup(t, db, "rg-listed", "artist-1", func(rg *models.CollectionReleaseGroup) {
 		rg.InCatalog = true
 	})
@@ -239,5 +240,56 @@ func TestGhostReleaseGroupsListsCatalogOnly(t *testing.T) {
 	}
 	if len(ghosts) != 1 || ghosts[0] != "rg-in-catalog" {
 		t.Fatalf("ghosts = %v, want [rg-in-catalog]", ghosts)
+	}
+}
+
+// seedLidarr adds an enabled, configured Lidarr manager: the only kind of manager
+// whose listing holds back an album retirement. Its address refuses connections, so
+// a repair that asks it fails fast instead of reaching the network.
+func seedLidarr(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	if err := db.Create(&models.Manager{Name: "Lidarr", Type: models.ManagerTypeLidarr, Enabled: true,
+		LidarrBaseURL: "http://127.0.0.1:1", LidarrAPIKey: "k"}).Error; err != nil {
+		t.Fatalf("create Lidarr manager: %v", err)
+	}
+}
+
+// TestRetireIgnoresACatalogNoLidarrCanRestore: `in_catalog` holds a retirement back
+// only because a Lidarr sync would put the row straight back. With no Lidarr that can
+// sync — a native-only install, or one whose Lidarr was removed, disabled or never
+// configured — the flag is MusicBrainz's own discography or a leftover, and the 404
+// is final.
+func TestRetireIgnoresACatalogNoLidarrCanRestore(t *testing.T) {
+	cases := []struct {
+		name    string
+		manager *models.Manager
+	}{
+		{"no Lidarr at all", nil},
+		{"a disabled Lidarr", &models.Manager{Name: "Old", Type: models.ManagerTypeLidarr, Enabled: false, LidarrBaseURL: "http://127.0.0.1:1", LidarrAPIKey: "k"}},
+		{"an unconfigured Lidarr", &models.Manager{Name: "Blank", Type: models.ManagerTypeLidarr, Enabled: true}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			db := testDB(t)
+			if c.manager != nil {
+				if err := db.Create(c.manager).Error; err != nil {
+					t.Fatalf("create manager: %v", err)
+				}
+				// GORM skips a false bool on create; write it explicitly.
+				if err := db.Model(c.manager).Update("enabled", c.manager.Enabled).Error; err != nil {
+					t.Fatalf("set enabled: %v", err)
+				}
+			}
+			storeGroup(t, db, "rg-listed", "artist-1", func(rg *models.CollectionReleaseGroup) {
+				rg.InCatalog = true
+			})
+			if ok, reason, err := ReleaseGroupRetirable(db, "rg-listed"); !ok || reason != "" || err != nil {
+				t.Fatalf("retirable = %v, %q, %v; want retirable", ok, reason, err)
+			}
+			removed, reason, err := RetireReleaseGroup(db, "rg-listed")
+			if !removed || reason != "" || err != nil {
+				t.Errorf("retire = %v, %q, %v; want removed", removed, reason, err)
+			}
+		})
 	}
 }

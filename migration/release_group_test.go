@@ -92,6 +92,7 @@ func TestReleaseGroupDeletionHeldWhileRepairPossible(t *testing.T) {
 // manager still lists this album, so a refresh might yet correct its ID.
 func TestProcessPendingHoldsReleaseGroups(t *testing.T) {
 	db := testDB(t)
+	seedLidarr(t, db)
 	storeGroup(t, db, "rg-ghost", "artist-1", "Ghost Album", func(rg *models.CollectionReleaseGroup) {
 		rg.InCatalog = true
 	})
@@ -288,6 +289,7 @@ func TestReleaseGroupDesiresCounted(t *testing.T) {
 // dropped it — not left failed forever waiting on a discography prune or a human.
 func TestFailedRetirementRetriedWhenUnblocked(t *testing.T) {
 	db := testDB(t)
+	seedLidarr(t, db)
 	storeGroup(t, db, "rg-ghost", "artist-1", "Ghost Album", func(rg *models.CollectionReleaseGroup) {
 		rg.InCatalog = true
 	})
@@ -408,5 +410,27 @@ func TestFailedReleaseRedirectNotRetried(t *testing.T) {
 	}
 	if res.Applied != 0 || res.Failed != 0 || res.Pending != 0 {
 		t.Errorf("a failed redirect must not be re-picked, got %+v", res)
+	}
+}
+
+// TestProcessPendingRetiresListedAlbumsWithNoLidarr: the hold waits for a repair pass
+// to stamp the row, and that pass only talks to Lidarr. On an install without one an
+// album the native catalog lists would have waited for a stamp that never comes.
+func TestProcessPendingRetiresListedAlbumsWithNoLidarr(t *testing.T) {
+	db := testDB(t)
+	storeGroup(t, db, "rg-native", "artist-1", "Tracks", func(rg *models.CollectionReleaseGroup) {
+		rg.InCatalog = true
+	})
+	pendingDeletion(t, db, models.MigrationEntityReleaseGroup, "rg-native")
+
+	res, err := ProcessPending(db, Policy{})
+	if err != nil {
+		t.Fatalf("ProcessPending: %v", err)
+	}
+	if res.Applied != 1 || res.Retired != 1 || res.Pending != 0 {
+		t.Errorf("Applied=%d Retired=%d Pending=%d, want 1, 1, 0", res.Applied, res.Retired, res.Pending)
+	}
+	if groupExists(t, db, "rg-native") {
+		t.Error("the album is still in the collection")
 	}
 }

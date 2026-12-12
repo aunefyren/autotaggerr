@@ -108,6 +108,7 @@ func TestNilAndEmptyInputsAreInert(t *testing.T) {
 // it would succeed.
 func TestRetirableReportsTheBlock(t *testing.T) {
 	db := testDB(t)
+	seedLidarr(t, db)
 	storeGroup(t, db, "rg-free", "artist-1", nil)
 	storeGroup(t, db, "rg-listed", "artist-1", func(rg *models.CollectionReleaseGroup) {
 		rg.InCatalog = true

@@ -49,6 +49,7 @@ func TestPendingAlbumWithNoRowClosesItself(t *testing.T) {
 // still decide whether it happens.
 func TestPendingAlbumWithARowIsNotClosed(t *testing.T) {
 	db := testDB(t)
+	seedLidarr(t, db)
 	if err := db.Create(&models.CollectionReleaseGroup{
 		MBID: "rg-1", Title: "Ghost", ArtistMBID: "art-1", InCatalog: true,
 	}).Error; err != nil {
@@ -350,6 +351,7 @@ func ids(rows []models.MusicbrainzMigration) []string {
 // fit, since a link to a coin flip is worse than none.
 func TestAVanishedAlbumNamesWhatItBecame(t *testing.T) {
 	db := testDB(t)
+	seedLidarr(t, db)
 	storeGroup(t, db, "rg-old", "artist-1", "Heatstroke", func(rg *models.CollectionReleaseGroup) { rg.InCatalog = true })
 	m := pendingDeletion(t, db, models.MigrationEntityReleaseGroup, "rg-old")
 

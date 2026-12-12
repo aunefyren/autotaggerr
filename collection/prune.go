@@ -113,7 +113,9 @@ func PruneOrphanReleaseGroups(db *gorm.DB, artistMBID string, live []models.Musi
 // it. It defers because `SyncManagers` upserts a row for every album the manager
 // reports, so deleting one the manager still lists achieves nothing — the next sync
 // puts it straight back. The album has to stop being listed *there* before removing it
-// here means anything, which is what the manager-refresh repair path is for.
+// here means anything, which is what the manager-refresh repair path is for. That only
+// holds while a Lidarr exists to sync: with none, `in_catalog` is the native catalog or
+// a removed Lidarr's leftover, and it does not block (see LidarrCanList).
 //
 // The one that does not survive is another credited artist. Prune defers to a
 // co-credit because absence from one discography says nothing about the other's; a 404
@@ -195,6 +197,27 @@ func releaseGroupRetirable(db *gorm.DB, releaseGroupMBID string, wantsMove bool)
 	return reason == "", reason, nil
 }
 
+// CatalogClaim is the blocker sentence for an album a Lidarr manager still lists: the
+// one blocker a manager refresh can clear, so the review compares against it to decide
+// whether to offer that refresh.
+const CatalogClaim = "the manager still lists this album — refresh the artist there first, " +
+	"or it will be restored on the next sync"
+
+// LidarrCanList reports whether any enabled, configured Lidarr manager exists — one
+// that could list an album, restore it on a sync, and be asked to refresh.
+func LidarrCanList(db *gorm.DB) (bool, error) {
+	var managers []models.Manager
+	if err := db.Where("type = ? AND enabled = ?", models.ManagerTypeLidarr, true).Find(&managers).Error; err != nil {
+		return false, err
+	}
+	for _, m := range managers {
+		if lidarrConfigured(m) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // releaseGroupRetirementBlock names the claim that stops this group being retired, or
 // returns "" when nothing does. One function so the check and the act cannot disagree:
 // a retry that tested different conditions from the retirement would either loop on a
@@ -204,8 +227,18 @@ func releaseGroupRetirementBlock(db *gorm.DB, rg models.CollectionReleaseGroup) 
 		return "files on disk still resolve to this album", nil
 	}
 	if rg.InCatalog {
-		return "the manager still lists this album — refresh the artist there first, " +
-			"or it will be restored on the next sync", nil
+		// Only a Lidarr can put a retired row back, and only a Lidarr can be asked to
+		// refresh. Without one the flag is the native catalog — MusicBrainz's own
+		// discography, which is what just answered 404 — or the leftover of a Lidarr
+		// that has since been removed, which no sync will ever touch again. Holding the
+		// row on either waits for a refresh nobody can perform.
+		live, err := LidarrCanList(db)
+		if err != nil {
+			return "", err
+		}
+		if live {
+			return CatalogClaim, nil
+		}
 	}
 
 	// No co-credit check: see RetireReleaseGroup for why a confirmed deletion overrules

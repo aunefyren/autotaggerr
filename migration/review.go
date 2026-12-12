@@ -318,8 +318,9 @@ func (r *Review) fillReleaseGroup(db *gorm.DB) {
 	if !retirable {
 		r.Blocker = reason
 		// Only the catalog objection is repairable. Files on disk and an authored want
-		// are objections a manager refresh cannot answer.
-		r.NeedsManagerRefresh = rg.InCatalog && !rg.Owned
+		// are objections a manager refresh cannot answer, and `in_catalog` with no
+		// Lidarr to ask is not an objection at all (collection.LidarrCanList).
+		r.NeedsManagerRefresh = reason == collection.CatalogClaim
 		if r.NeedsManagerRefresh {
 			r.holdForRefreshSetting(db)
 		}

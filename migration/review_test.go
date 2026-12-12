@@ -82,6 +82,7 @@ func TestReviewCountsFilesUnderAnAlbum(t *testing.T) {
 // so before the press, and name the artist that will be refreshed.
 func TestReviewOfBlockedAlbumAsksTheManager(t *testing.T) {
 	db := testDB(t)
+	seedLidarr(t, db)
 	m := ghostGroup(t, db, "rg-ghost", "artist-1", "Heatstroke", func(rg *models.CollectionReleaseGroup) {
 		rg.InCatalog = true
 	})
@@ -365,5 +366,49 @@ func TestReviewOfADeletedReleaseWithNothingOnDisk(t *testing.T) {
 	if wanted.Wants != 1 || strings.Contains(wanted.Effect, "0 files") ||
 		!strings.Contains(wanted.Effect, "1 want names this edition") || !strings.Contains(wanted.Effect, "changes nothing on disk") {
 		t.Errorf("effect with a pinned want = %q (wants %d)", wanted.Effect, wanted.Wants)
+	}
+}
+
+// seedLidarr adds an enabled, configured Lidarr manager: the only kind of manager
+// whose listing holds back an album retirement. Its address refuses connections, so
+// a repair that asks it fails fast instead of reaching the network.
+func seedLidarr(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	if err := db.Create(&models.Manager{Name: "Lidarr", Type: models.ManagerTypeLidarr, Enabled: true,
+		LidarrBaseURL: "http://127.0.0.1:1", LidarrAPIKey: "k"}).Error; err != nil {
+		t.Fatalf("create Lidarr manager: %v", err)
+	}
+}
+
+// TestReviewWithNoLidarrDoesNotAskTheManager: on an install with no Lidarr, "Ask the
+// manager" queued a repair that only talks to Lidarr — it asked nobody and the row came
+// back unchanged. The catalog flag is no objection there, so the row simply applies.
+func TestReviewWithNoLidarrDoesNotAskTheManager(t *testing.T) {
+	db := testDB(t)
+	m := ghostGroup(t, db, "rg-ghost", "artist-1", "Tracks", func(rg *models.CollectionReleaseGroup) {
+		rg.InCatalog = true
+	})
+	r := NewReview(db, m)
+	if r.NeedsManagerRefresh || r.Blocker != "" {
+		t.Errorf("needs refresh = %v, blocker = %q; want neither without a Lidarr", r.NeedsManagerRefresh, r.Blocker)
+	}
+	if !strings.Contains(r.Effect, "removes the album from your collection view") {
+		t.Errorf("effect = %q, want the plain retirement", r.Effect)
+	}
+}
+
+// TestReviewOfAWantedListedAlbumDoesNotAskTheManager: a want blocks a retirement and a
+// manager refresh cannot clear it, so a listed album held by a want must not offer one.
+func TestReviewOfAWantedListedAlbumDoesNotAskTheManager(t *testing.T) {
+	db := testDB(t)
+	m := ghostGroup(t, db, "rg-ghost", "artist-1", "Tracks", func(rg *models.CollectionReleaseGroup) {
+		rg.InCatalog = true
+	})
+	if err := db.Create(&models.CollectionDesire{ArtistMBID: "artist-1", ReleaseGroupMBID: "rg-ghost"}).Error; err != nil {
+		t.Fatalf("create want: %v", err)
+	}
+	r := NewReview(db, m)
+	if r.NeedsManagerRefresh || r.Blocker == "" {
+		t.Errorf("needs refresh = %v, blocker = %q; want the want's blocker, no refresh", r.NeedsManagerRefresh, r.Blocker)
 	}
 }
