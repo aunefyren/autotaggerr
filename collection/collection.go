@@ -1742,8 +1742,18 @@ func releaseYear(date string) (int, bool) {
 // The false case is deliberately quiet: an artist no manager has synced gets no
 // discrepancy on any album, which is right for a native artist nobody follows and is
 // also what an unsynced Lidarr artist should show until the mirror has run once.
-// Both SyncArtist and SyncLidarr stamp LastSyncedAt, so this is per-manager-agnostic.
+//
+// Only Lidarr's catalogue can be disagreed with. A native artist's "catalogue" is
+// what following and explicit wants put there — SyncArtist upserts only the groups
+// FollowWants accepts — so an owned album outside it is simply *unwanted*, a state the
+// album row already shows. Comparing against it flagged every owned soundtrack or live
+// album of a followed native artist as "not in MusicBrainz", in the all-libraries
+// overview only (a native library's own view already drops the comparison), about
+// albums MusicBrainz lists perfectly well.
 func CatalogChecked(artist models.CollectionArtist) bool {
+	if artist.ManagedBy != models.ManagedByLidarr && artist.ManagedBy != models.ManagedByMixed {
+		return false
+	}
 	return artist.LastSyncedAt != nil
 }
 

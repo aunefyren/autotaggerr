@@ -232,7 +232,7 @@ func TestDiscrepancyNeedsAnAnsweredQuestion(t *testing.T) {
 func TestCatalogCheckedMap(t *testing.T) {
 	now := time.Now()
 	checked := catalogChecked([]models.CollectionArtist{
-		{MBID: "synced", LastSyncedAt: &now},
+		{MBID: "synced", ManagedBy: models.ManagedByLidarr, LastSyncedAt: &now},
 		{MBID: "unsynced"},
 	})
 	if !checked["synced"] {

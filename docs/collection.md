@@ -567,6 +567,14 @@ Suppressed when there is no manager answer to compare against — `collection.Ca
 single definition of that, which reads the artist's `LastSyncedAt`. Otherwise every album of an
 unfollowed native artist would flag.
 
+It is also false for every artist Lidarr does not govern (`ManagedBy` other than `lidarr`/`mixed`),
+synced or not. A native artist's "catalogue" is what following and explicit wants put there —
+`SyncArtist` upserts only the groups `FollowWants` accepts — so an owned album outside it is
+*unwanted*, a state the row already shows, not a disagreement. The comparison flagged every owned
+soundtrack of a followed composer (follow skips secondary types by default) as "not in MusicBrainz"
+in the all-libraries overview, about albums MusicBrainz lists; a native library's own view already
+dropped it.
+
 That predicate used to be "does any of this artist's release-groups carry catalog state", and the
 difference matters: it let an album be reported absent from a catalogue *nothing had ever put it to*,
 on the strength of the artist's **other** albums having been mirrored. The production case was an

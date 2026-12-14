@@ -182,6 +182,29 @@ func TestListArtistsCounts(t *testing.T) {
 	}
 }
 
+// TestNativeOwnedUnwantedIsNoMismatch: a native artist's catalogue is its wants, so
+// an owned album nobody wants is unwanted, not "not in MusicBrainz". The production
+// case: a followed composer's owned soundtrack (follow skips secondary types) read as a
+// mismatch in the all-libraries overview, about an album MusicBrainz lists.
+func TestNativeOwnedUnwantedIsNoMismatch(t *testing.T) {
+	r, api := setupAPI(t)
+	token := loginToken(t, r)
+
+	artist := artistFixture(t, api.DB, "artist-1", "Composer", models.ManagedByAutotaggerr, true)
+	releaseGroupFixture(t, api.DB, artist.MBID, rgFixture{
+		mbid: "rg-score", title: "Season 3", primary: "Album", secondary: "Soundtrack",
+		date: "2023-07-27", owned: true, ownedTracks: 50, totalTracks: 50,
+	})
+
+	list := decodeJSON[[]map[string]any](t, r, "GET", "/api/v1/artists", token, nil)
+	if len(list) != 1 {
+		t.Fatalf("artists = %d, want 1", len(list))
+	}
+	if got := list[0]["mismatch_count"]; got != float64(0) {
+		t.Errorf("mismatch_count = %v, want 0: a native catalogue cannot disagree with the disk", got)
+	}
+}
+
 // TestListArtistsCountsPickedAlbumsNotDesireRows: wanting an album and one of its
 // editions is one pick, not two.
 func TestListArtistsCountsPickedAlbumsNotDesireRows(t *testing.T) {

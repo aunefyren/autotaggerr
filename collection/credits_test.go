@@ -270,8 +270,18 @@ func TestCatalogChecked(t *testing.T) {
 		t.Error("an artist nobody synced has no catalog to compare against")
 	}
 	now := time.Now()
-	if !CatalogChecked(models.CollectionArtist{LastSyncedAt: &now}) {
-		t.Error("a synced artist has been asked, so their albums are comparable")
+	for _, managedBy := range []string{models.ManagedByLidarr, models.ManagedByMixed} {
+		if !CatalogChecked(models.CollectionArtist{ManagedBy: managedBy, LastSyncedAt: &now}) {
+			t.Errorf("a synced %s artist has been asked, so their albums are comparable", managedBy)
+		}
+	}
+	// A native artist's catalogue is its wants: an owned album outside it is unwanted,
+	// not missing from MusicBrainz (the production case: an owned soundtrack of a
+	// followed native artist read "not in MusicBrainz" in the overview).
+	for _, managedBy := range []string{models.ManagedByAutotaggerr, models.ManagedByUnknown, ""} {
+		if CatalogChecked(models.CollectionArtist{ManagedBy: managedBy, LastSyncedAt: &now}) {
+			t.Errorf("a synced %q artist has no manager catalogue to disagree with", managedBy)
+		}
 	}
 }
 
