@@ -73,7 +73,14 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
 }
 
 function hasCustomNaming(p: TaggerProfile) {
-  return !!(p.naming_artist_folder || p.naming_album_folder || p.naming_media_folder || p.naming_track_file);
+  return !!(
+    p.naming_artist_folder ||
+    p.naming_album_folder ||
+    p.naming_media_folder ||
+    p.naming_track_file ||
+    p.naming_artist_folder_conflict ||
+    p.naming_album_folder_conflict
+  );
 }
 
 function EditProfile({ profile, onClose, onSaved }: { profile: TaggerProfile; onClose: () => void; onSaved: () => void }) {
@@ -93,6 +100,9 @@ function EditProfile({ profile, onClose, onSaved }: { profile: TaggerProfile; on
       album_folder: profile.naming_album_folder || d.album_folder,
       media_folder: profile.naming_media_folder || d.media_folder,
       track_file: profile.naming_track_file || d.track_file,
+      // No default: empty is "none", and is what the editor shows.
+      artist_folder_conflict: profile.naming_artist_folder_conflict ?? "",
+      album_folder_conflict: profile.naming_album_folder_conflict ?? "",
     });
   }, [naming.data, profile]);
   const settled = useDebounced(templates);
@@ -108,7 +118,7 @@ function EditProfile({ profile, onClose, onSaved }: { profile: TaggerProfile; on
   const stored = (field: NamingField) => {
     if (!templates || !naming.data) return undefined;
     const v = templates[field].trim();
-    return v === naming.data.defaults[field] ? "" : v;
+    return v === (naming.data.defaults[field] ?? "") ? "" : v;
   };
 
   const submit = async (e: FormEvent) => {
@@ -133,6 +143,8 @@ function EditProfile({ profile, onClose, onSaved }: { profile: TaggerProfile; on
         naming_album_folder: stored("album_folder"),
         naming_media_folder: stored("media_folder"),
         naming_track_file: stored("track_file"),
+        naming_artist_folder_conflict: stored("artist_folder_conflict"),
+        naming_album_folder_conflict: stored("album_folder_conflict"),
       });
       onSaved();
     } catch (e) {
@@ -280,9 +292,21 @@ function EditProfile({ profile, onClose, onSaved }: { profile: TaggerProfile; on
   );
 }
 
-const NAMING_FIELDS: { field: NamingField; label: string; help: string }[] = [
+const NAMING_FIELDS: { field: NamingField; label: string; help: string; example?: string }[] = [
   { field: "artist_folder", label: "Artist folder", help: "One per artist; holds every album." },
+  {
+    field: "artist_folder_conflict",
+    label: "Artist folder, when another artist has it",
+    help: "Used only for an artist whose folder name another artist in the library already has. Empty: the second artist is refused as a conflict.",
+    example: "{Artist Name} [{Artist MbId}]",
+  },
   { field: "album_folder", label: "Album folder", help: "One per album, inside the artist folder." },
+  {
+    field: "album_folder_conflict",
+    label: "Album folder, when another edition or album has it",
+    help: "Used only for a release whose folder name another release in the library already has, such as a second edition. Empty: it is refused as a conflict.",
+    example: "{Album Title} ({Release Year}) [{Edition MbId}]",
+  },
   { field: "media_folder", label: "Disc folder", help: "Only when an album has more than one disc of audio." },
   { field: "track_file", label: "Track file", help: "The file's own extension is kept." },
 ];
@@ -318,7 +342,7 @@ function NamingSection({
         </p>
       </div>
 
-      {NAMING_FIELDS.map(({ field, label, help }) => (
+      {NAMING_FIELDS.map(({ field, label, help, example }) => (
         <div className="field" key={field}>
           <label className="flabel" htmlFor={`naming-${field}`}>{label}</label>
           <input
@@ -326,7 +350,7 @@ function NamingSection({
             className={`input mono${errors[field] ? " invalid" : ""}`}
             value={templates[field]}
             onChange={(e) => onChange(field, e.target.value)}
-            placeholder={info.defaults[field]}
+            placeholder={example ? `Not set — e.g. ${example}` : info.defaults[field]}
             spellCheck={false}
           />
           {errors[field] ? (
@@ -342,7 +366,7 @@ function NamingSection({
       <div className="field">
         <span className="flabel">Preview</span>
         <div className="diff">
-          {(preview?.samples ?? []).map((s) => (
+          {[...(preview?.samples ?? []), ...(preview?.conflict_samples ?? [])].map((s) => (
             <div className="diffrow" key={s.label}>
               <span className="diffkey">{s.label}</span>
               <div className="diffvals">
@@ -380,6 +404,8 @@ function NamingSection({
                 A token can be used in its own folder and anything below it. Written in lower case it
                 renders lower case; <span className="mono">{"{Artist.Name}"}</span> joins words with dots;{" "}
                 <span className="mono">{"{ (Album Disambiguation)}"}</span> writes the brackets only when there is a value.
+                A doubled brace is a literal one: <span className="mono">{"{{"}</span> writes{" "}
+                <span className="mono">{"{"}</span>, so <span className="mono">{"{{{Edition MbId}}}"}</span> is the ID in braces.
               </p>
             </div>
           </div>

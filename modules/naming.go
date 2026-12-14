@@ -37,13 +37,33 @@ const (
 	NamingAlbumFolder  NamingField = "album_folder"
 	NamingMediaFolder  NamingField = "media_folder"
 	NamingTrackFile    NamingField = "track_file"
+
+	// The conflict templates: a level's template for when the folder its primary
+	// template renders is already held by a different artist or release.
+	NamingArtistFolderConflict NamingField = "artist_folder_conflict"
+	NamingAlbumFolderConflict  NamingField = "album_folder_conflict"
 )
+
+// namingConflictFields are the conflict templates, each standing in for its base level.
+var namingConflictFields = []NamingField{NamingArtistFolderConflict, NamingAlbumFolderConflict}
+
+// base is the level a conflict template stands in for; a level is its own base.
+func (f NamingField) base() NamingField {
+	switch f {
+	case NamingArtistFolderConflict:
+		return NamingArtistFolder
+	case NamingAlbumFolderConflict:
+		return NamingAlbumFolder
+	}
+	return f
+}
 
 // namingFields is the path order, which is also the order of the levels: a template
 // may use a token of its own level or of any level before it.
 var namingFields = []NamingField{NamingArtistFolder, NamingAlbumFolder, NamingMediaFolder, NamingTrackFile}
 
 func (f NamingField) level() int {
+	f = f.base()
 	for i, field := range namingFields {
 		if field == f {
 			return i
@@ -64,6 +84,10 @@ func (f NamingField) template(n models.NamingTemplates) string {
 		return n.AlbumFolder
 	case NamingMediaFolder:
 		return n.MediaFolder
+	case NamingArtistFolderConflict:
+		return n.ArtistFolderConflict
+	case NamingAlbumFolderConflict:
+		return n.AlbumFolderConflict
 	default:
 		return n.TrackFile
 	}
@@ -123,7 +147,7 @@ func NamingUsesAudio(templates models.NamingTemplates) bool {
 
 func namingUses(templates models.NamingTemplates, match func(NamingToken) bool) bool {
 	templates = templates.WithDefaults()
-	for _, field := range namingFields {
+	for _, field := range append(append([]NamingField{}, namingFields...), namingConflictFields...) {
 		parts, err := parseNamingTemplate(field.template(templates))
 		if err != nil {
 			continue
@@ -444,32 +468,52 @@ func (p namingPart) render(c namingContext) string {
 	return p.prefix + value + p.suffix
 }
 
+// parseNamingTemplate splits a template into literal text and tokens.
+//
+// A doubled brace is a literal one, as in Lidarr: "{{" is "{" and "}}" is "}", read
+// left to right before any token, so "{{Edition MbId}}" is the text "{Edition MbId}"
+// and "{{{Edition MbId}}}" is the ID in braces. A single brace without its partner is
+// an error rather than literal text (Lidarr would leave it as text), because a
+// mistyped token should not silently become part of a folder name.
 func parseNamingTemplate(template string) ([]namingPart, error) {
 	var parts []namingPart
+	literal := func(text string) {
+		if n := len(parts); n > 0 && parts[n-1].token == nil {
+			parts[n-1].literal += text
+			return
+		}
+		parts = append(parts, namingPart{literal: text})
+	}
 	rest := template
 	for rest != "" {
 		open := strings.IndexAny(rest, "{}")
 		if open < 0 {
-			parts = append(parts, namingPart{literal: rest})
+			literal(rest)
 			break
 		}
-		if rest[open] == '}' {
-			return nil, errors.New("has a } with no { before it")
-		}
 		if open > 0 {
-			parts = append(parts, namingPart{literal: rest[:open]})
+			literal(rest[:open])
 		}
-		end := strings.IndexAny(rest[open+1:], "{}")
-		if end < 0 || rest[open+1+end] == '{' {
-			return nil, fmt.Errorf("has a { with no } after it")
+		rest = rest[open:]
+		if strings.HasPrefix(rest, "{{") || strings.HasPrefix(rest, "}}") {
+			literal(rest[:1])
+			rest = rest[2:]
+			continue
 		}
-		raw := rest[open : open+1+end+1]
+		if rest[0] == '}' {
+			return nil, errors.New("has a } with no { before it — write }} for a literal }")
+		}
+		end := strings.IndexAny(rest[1:], "{}")
+		if end < 0 || rest[1+end] == '{' {
+			return nil, errors.New("has a { with no } after it — write {{ for a literal {")
+		}
+		raw := rest[:1+end+1]
 		part, err := parseNamingToken(raw)
 		if err != nil {
 			return nil, err
 		}
 		parts = append(parts, part)
-		rest = rest[open+1+end+1:]
+		rest = rest[1+end+1:]
 	}
 	for _, part := range parts {
 		if part.token == nil && strings.ContainsAny(part.literal, `/\`) {
@@ -523,6 +567,11 @@ type LibraryPath struct {
 	Album  string `json:"album"`
 	Media  string `json:"media,omitempty"`
 	File   string `json:"file"`
+	// ArtistTaken and AlbumTaken are the folder the primary template rendered when it
+	// was held by another artist or release and the conflict template was used in its
+	// place; "" when the primary name was used.
+	ArtistTaken string `json:"artist_taken,omitempty"`
+	AlbumTaken  string `json:"album_taken,omitempty"`
 }
 
 // Rel joins the segments with the OS separator — the path relative to the library
@@ -549,10 +598,42 @@ func (e *NamingEmptyError) Error() string {
 	return fmt.Sprintf("the %s template renders empty for %q", e.Field.label(), e.Release)
 }
 
+// NamingOccupancy says who already holds a folder of a library, so a conflict template
+// is used only where the primary name is taken. The answer is the caller's: the index
+// of a library, a plan's own rows, or nothing (RenderLibraryPath). Folder names are
+// rendered segments, compared however the implementation likes (case-insensitively, in
+// practice, since a library may live on a filesystem that is).
+type NamingOccupancy interface {
+	// ArtistFolderTaken reports whether a different artist than artistMBID holds the
+	// artist folder, and keeps it.
+	ArtistFolderTaken(artistFolder, artistMBID string) bool
+	// AlbumFolderTaken reports whether a different release than releaseMBID holds the
+	// album folder inside the artist folder, and keeps it.
+	AlbumFolderTaken(artistFolder, albumFolder, releaseMBID string) bool
+}
+
+// NamingArtistID is the artist an album's artist folder is named after — the identity
+// ArtistFolderTaken is asked about — so a caller can tell who holds a folder by the
+// same authority the renderer names it by.
+func NamingArtistID(release models.MusicBrainzReleaseResponse) string {
+	return namingContext{release: release}.albumArtist().ID
+}
+
 // RenderLibraryPath renders where one track of a release belongs, keeping the file's
-// extension. The templates are assumed valid (ValidateNamingTemplates); an invalid one
-// is still an error here rather than a panic, since a stored row predates nothing.
+// extension, with each level's primary template. The templates are assumed valid
+// (ValidateNamingTemplates); an invalid one is still an error here rather than a panic,
+// since a stored row predates nothing.
 func RenderLibraryPath(templates models.NamingTemplates, release models.MusicBrainzReleaseResponse, trackID string, file NamingFile) (LibraryPath, error) {
+	return RenderLibraryPathIn(templates, release, trackID, file, nil)
+}
+
+// RenderLibraryPathIn is RenderLibraryPath in a library whose folders occ knows the
+// holders of: a level with a conflict template uses it when its primary folder is
+// taken by another artist or release. The artist folder is settled first, since which
+// album folders are taken depends on the artist folder they sit in. A nil occ, or a
+// level without a conflict template, renders the primary template — a collision is then
+// the caller's conflict to report, as it always was.
+func RenderLibraryPathIn(templates models.NamingTemplates, release models.MusicBrainzReleaseResponse, trackID string, file NamingFile, occ NamingOccupancy) (LibraryPath, error) {
 	templates = templates.WithDefaults()
 	ext := file.Ext
 
@@ -579,8 +660,30 @@ func RenderLibraryPath(templates models.NamingTemplates, release models.MusicBra
 	if out.Artist, err = render(NamingArtistFolder, maxSegmentBytes); err != nil {
 		return LibraryPath{}, err
 	}
+	if occ != nil && templates.ArtistFolderConflict != "" && occ.ArtistFolderTaken(out.Artist, ctx.albumArtist().ID) {
+		taken := out.Artist
+		if out.Artist, err = render(NamingArtistFolderConflict, maxSegmentBytes); err != nil {
+			return LibraryPath{}, err
+		}
+		// A conflict template that renders the taken name again (its only telling
+		// token was empty) gets no folder of its own: the collision stands.
+		if !strings.EqualFold(out.Artist, taken) {
+			out.ArtistTaken = taken
+		}
+	}
 	if out.Album, err = render(NamingAlbumFolder, maxSegmentBytes); err != nil {
 		return LibraryPath{}, err
+	}
+	if occ != nil && templates.AlbumFolderConflict != "" && occ.AlbumFolderTaken(out.Artist, out.Album, release.ID) {
+		taken := out.Album
+		if out.Album, err = render(NamingAlbumFolderConflict, maxSegmentBytes); err != nil {
+			return LibraryPath{}, err
+		}
+		// A conflict template that renders the taken name again (its only telling
+		// token was empty) gets no folder of its own: the collision stands.
+		if !strings.EqualFold(out.Album, taken) {
+			out.AlbumTaken = taken
+		}
 	}
 	if needsMediaFolder(release, ctx.media) {
 		if out.Media, err = render(NamingMediaFolder, maxSegmentBytes); err != nil {
@@ -738,7 +841,7 @@ func (c NamingCheck) OK() bool { return len(c.Errors) == 0 }
 
 // Err is the first blocking problem, in path order, as one error.
 func (c NamingCheck) Err() error {
-	for _, field := range namingFields {
+	for _, field := range append(append([]NamingField{}, namingFields...), namingConflictFields...) {
 		if msg, ok := c.Errors[field]; ok {
 			return fmt.Errorf("%s: %s", field.label(), msg)
 		}
@@ -758,6 +861,9 @@ func (c *NamingCheck) fail(field NamingField, msg string) {
 func (c *NamingCheck) warn(field NamingField, msg string) {
 	if c.Warnings == nil {
 		c.Warnings = map[NamingField]string{}
+	}
+	if prev, ok := c.Warnings[field]; ok {
+		msg = prev + "; " + msg
 	}
 	c.Warnings[field] = msg
 }
@@ -781,8 +887,12 @@ func ValidateNamingTemplates(templates models.NamingTemplates) NamingCheck {
 	templates = templates.WithDefaults()
 	var check NamingCheck
 
-	for _, field := range namingFields {
-		parts, err := parseNamingTemplate(field.template(templates))
+	for _, field := range append(append([]NamingField{}, namingFields...), namingConflictFields...) {
+		template := field.template(templates)
+		if template == "" {
+			continue // only a conflict template may be empty: it has no default
+		}
+		parts, err := parseNamingTemplate(template)
 		if err != nil {
 			check.fail(field, err.Error())
 			continue
@@ -795,7 +905,7 @@ func ValidateNamingTemplates(templates models.NamingTemplates) NamingCheck {
 			hasToken[part.token.Name] = true
 			if part.token.Field.level() > field.level() {
 				check.fail(field, fmt.Sprintf("%s belongs to the %s, and the %s is shared by more than one of those",
-					part.raw, part.token.Field.label(), field.label()))
+					part.raw, part.token.Field.label(), field.base().label()))
 			}
 		}
 		switch field {
@@ -834,5 +944,60 @@ func ValidateNamingTemplates(templates models.NamingTemplates) NamingCheck {
 			check.warn(NamingTrackFile, "doesn't start with the track number, so folder attach will pair these files by sort order rather than by number")
 		}
 	}
+
+	checkConflictTemplate(&check, templates, NamingArtistFolderConflict, "artists of the same name", "two artists sharing a name and a comment", "{Artist MbId}",
+		func(p LibraryPath) string { return p.Artist })
+	checkConflictTemplate(&check, templates, NamingAlbumFolderConflict, "editions of one album", "two editions sharing a year, country, format, catalogue number and comment", "{Edition MbId}",
+		func(p LibraryPath) string { return p.Album })
 	return check
+}
+
+// namingAllTaken is an occupancy in which every folder is held by someone else, so
+// every level with a conflict template renders it — what validation needs to see.
+type namingAllTaken struct{}
+
+func (namingAllTaken) ArtistFolderTaken(string, string) bool        { return true }
+func (namingAllTaken) AlbumFolderTaken(string, string, string) bool { return true }
+
+// checkConflictTemplate checks that a conflict template can do its one job: give the
+// newcomer a folder that is not the one it collided on. Rendered for a pair that
+// differs in everything the level's tokens can read, the same folder twice is an
+// error — the template cannot tell them apart at all. For a pair that differs only in
+// MBID it is a warning: real pairs like that exist, and only the MBID token is certain
+// to separate them. Rendering the primary name again is a warning too: the template's
+// telling tokens can all be empty, and a pair whose are collides as before.
+func checkConflictTemplate(check *NamingCheck, templates models.NamingTemplates, field NamingField, what, alike, sure string, segment func(LibraryPath) string) {
+	if field.template(templates) == "" || check.Errors[field] != "" {
+		return
+	}
+	probe := namingConflictProbe(field)
+	render := func(s NamingSample) (string, bool) {
+		path, err := RenderLibraryPathIn(templates, s.Release, s.TrackID, s.File, namingAllTaken{})
+		var empty *NamingEmptyError
+		if errors.As(err, &empty) {
+			check.fail(field, fmt.Sprintf("renders empty for %s — add a token every release has", s.Label))
+			return "", false
+		}
+		if err != nil {
+			check.fail(field, err.Error())
+			return "", false
+		}
+		return segment(path), true
+	}
+	first, ok1 := render(probe.First)
+	unlike, ok2 := render(probe.Unlike)
+	twin, ok3 := render(probe.Twin)
+	if !ok1 || !ok2 || !ok3 {
+		return
+	}
+	if strings.EqualFold(first, unlike) {
+		check.fail(field, fmt.Sprintf("renders %q for two %s, so it cannot give the second a folder of its own — add a token that tells them apart, such as %s", first, what, sure))
+		return
+	}
+	if strings.EqualFold(first, twin) {
+		check.warn(field, fmt.Sprintf("%s would still share %q — only %s always tells them apart", alike, first, sure))
+	}
+	if primary, err := RenderLibraryPath(templates, probe.First.Release, probe.First.TrackID, probe.First.File); err == nil && strings.EqualFold(segment(primary), first) {
+		check.warn(field, fmt.Sprintf("renders the same as the %s (%q) when its tokens are empty, which leaves the collision as it was", field.base().label(), first))
+	}
 }

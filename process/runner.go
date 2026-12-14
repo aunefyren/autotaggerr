@@ -1879,6 +1879,20 @@ func (r *Runner) recordMigrations(parent *models.Event, res migration.Result, er
 		details["error"] = err.Error()
 		summary = "failed — " + err.Error()
 	}
+	// Moving nothing, say whether the changes left files where their naming no longer
+	// puts them — a new MBID or name in a template is a new path — so Organise is the
+	// next step rather than a surprise (docs/naming.md#mbids-in-paths).
+	var applied []components.MigrationOutcome
+	for _, o := range res.Outcomes {
+		if o.Status == models.EventItemStatusMigrated {
+			applied = append(applied, components.MigrationOutcome{EntityType: o.EntityType, NewMBID: o.NewMBID})
+		}
+	}
+	misplaced := components.MisplacedFiles(r.db, components.MigratedReleases(r.db, applied))
+	if misplaced > 0 {
+		details["files_to_organise"] = misplaced
+		summary += fmt.Sprintf(" · %d files no longer where their naming puts them — Organise moves them", misplaced)
+	}
 	ev.Stats = []models.EventStat{
 		{Label: "Applied", Value: res.Applied, Kind: models.EventStatNotable},
 		{Label: "Files remapped", Value: res.Files},
@@ -1886,6 +1900,7 @@ func (r *Runner) recordMigrations(parent *models.Event, res migration.Result, er
 		{Label: "Resolved elsewhere", Value: res.Resolved, Kind: models.EventStatMuted},
 		{Label: "Awaiting review", Value: res.Pending, Kind: models.EventStatMuted},
 		{Label: "Failed", Value: res.Failed, Kind: models.EventStatBad},
+		{Label: "Files to organise", Value: misplaced, Kind: models.EventStatMuted},
 	}
 
 	// One row per identity settled, so the event says *which* records changed rather

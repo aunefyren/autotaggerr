@@ -52,7 +52,7 @@ meanings that would otherwise read differently in MusicBrainz's vocabulary:
 The spelling rules are Lidarr's too: `{artist name}` renders lower case and `{ARTIST NAME}` upper;
 `{Artist.Name}` joins the words with the separator; a prefix and suffix inside the braces
 (`{ (Album Disambiguation)}`) are written only when the value is not empty; numbers take a padding
-format of zeros (`{track:00}`). The full list is `modules.NamingTokens()`, served by `GET /naming`.
+format of zeros (`{track:00}`). A doubled brace is a literal one: `{{` writes `{` and `}}` writes `}`. The full list is `modules.NamingTokens()`, served by `GET /naming`.
 It is not every Lidarr token — an unknown one is a save error naming it, never a silent blank.
 
 ### Clean and The forms
@@ -65,22 +65,109 @@ letters are kept. `{Artist NameThe}` and `{Album TitleThe}` move a leading *The*
 end, ahead of any trailing parenthetical (`Tribe Called Quest, A (live)`). Both follow the
 Sonarr-family `FileNameBuilder`, like the cleaning rules below, and the same caveat applies.
 
+### Literal braces
+
+`{{` and `}}` are Lidarr's escapes, read left to right before any token, so they mean what they
+mean in Lidarr: `{{Edition MbId}}` is the *text* `{Edition MbId}`, and `{{{Edition MbId}}}` is the
+ID in braces (`{{`, then the token, then `}}`). Backslash escapes were the alternative and are worse
+here: `\` is a path separator on Windows, and a pasted Lidarr format would read differently.
+
+Where this differs from Lidarr: a single brace without its partner is an error rather than text, so
+a mistyped token never becomes part of a folder name. And `{{}}` renders `{}`, which the empty-bracket
+cleanup removes like any other when a token in the same segment was empty.
+
 ## Two editions of one album
 
 `{Album Title}` and `{Release Year}` are the album's, so the default album folder renders the same
 for every edition: a library holding two pressings has to name the edition to keep them apart.
-`{ (Edition Disambiguation)}` does when MusicBrainz has a comment, which a plain reissue often lacks,
-so the album level also has `{Edition Year}`, `{Edition Country}` (MusicBrainz's code: `US`, `XE`),
-`{Edition Format}` (`CD`, `2xCD`, `CD + DVD` — ASCII `x`, since a path gets typed into a shell) and
-`{Edition CatalogNumber}` (the first label's, skipping MusicBrainz's `[none]`). For example
-`{Album Title} ({Release Year}){ [Edition Year]}{ [Edition Country]}`.
+The album level has the tokens to do it: `{Edition MbId}`, `{ (Edition Disambiguation)}` (when
+MusicBrainz has a comment, which a plain reissue often lacks), `{Edition Year}`, `{Edition Country}`
+(MusicBrainz's code: `US`, `XE`), `{Edition Format}` (`CD`, `2xCD`, `CD + DVD` — ASCII `x`, since a
+path gets typed into a shell) and `{Edition CatalogNumber}` (the first label's, skipping
+MusicBrainz's `[none]`).
 
 Nothing is added to the default: it is Lidarr's, a Lidarr-named library has to preview as unchanged,
-and one edition per album is what most libraries hold. Instead the import refuses to put a second
-edition in a folder that already holds one (`other_edition`, see
-[import.md](import.md#conflicts-and-what-replace-means)), offering to replace the edition already
-there — the usual intent in a one-edition library — or naming the tokens above, to keep both
+and one edition per album is what most libraries hold. Putting an edition token in the album
+template renames every album to make room for the few held twice; a **conflict template**, below,
+renames only those. Without either, the import refuses to put a second edition in a folder that
+already holds one (`other_edition`, see [import.md](import.md#conflicts-and-what-replace-means)),
+offering to replace the edition already there — the usual intent in a one-edition library
 ([import.md](import.md#replacing-an-edition)).
+
+## Conflict templates
+
+The artist and album levels each take a second, optional template, used **only for a folder that is
+already someone else's**: `naming_artist_folder_conflict` when the artist folder the primary template
+renders is held by a different artist, `naming_album_folder_conflict` when the album folder (inside
+the artist folder settled first) is held by a different release. Every other folder keeps its plain
+name. The disc folder and the track file have none: their names already carry `{medium}` and
+`{track}`, and a collision there is two files of one release.
+
+Who holds a folder is read from the index, never guessed from MusicBrainz data
+(`components.LibraryOccupancy`):
+
+- **An album folder is held by releases** — editions — the unit `other_edition` uses. That covers two
+  editions of one album, and two albums whose titles and years are the same.
+- **An artist folder is held by artists**, by the authority the folder is named by
+  (`modules.NamingArtistID`: the release-group's first credited artist), read for each indexed file
+  from the release cache. Same-named artists, *Nirvana* the 1990s band and *Nirvana* the 1960s one,
+  are the case this is for.
+- Only identified files hold anything. A folder of unidentified files still blocks an import as
+  `unidentified` ([import.md](import.md)): their release is unknown, so they can neither keep a name
+  nor safely share it.
+- Compared case-folded and in NFC, as Organise compares targets.
+
+**The incumbent keeps the plain name.** When a folder is contested, the identity with the most files
+in it keeps it, then the lowest MBID, so the answer never depends on reading order. Everyone else is
+named by the conflict template. For an import that is simple: the edition already in
+`Album (2001)` stays there and the newcomer goes to `Album (2001) [<its MBID>]`.
+
+**An album folder nobody holds yet** goes to the library's edition of that album (same release group)
+whose primary name renders there and that has the most files in the collection — not to whoever a
+caller happens to be planning to move. That makes it a fact about the library, so the item's PATH
+row, Organise at any scope and the import give the same answer. An earlier version settled it from
+the Organise plan itself, which left the PATH row offering the plain name to both editions while
+Organise gave it to one. Two different albums whose names collide in an empty folder are not each
+other's claimants: whichever is placed first holds it, and two arriving in one Organise are a
+`clash`. An unheld **artist** folder has no claimants either — same-named artists cannot be found
+without rendering the whole library — so the same applies one level up.
+
+**The plain name is not reserved.** When the incumbent leaves (deleted, or replaced at import —
+the editions being replaced hold nothing), the other edition's folder is no longer contested, so the
+PATH row and Organise propose moving it back. That is a reviewed move like any other: nothing is
+moved by a folder becoming free.
+
+**A conflict template that collides too is a conflict**, as before: `other_edition` at import, `clash`
+in Organise. There is no third tier; validation steers away from one instead. Each conflict template
+follows its level's rules (tokens of its level or above, no separators) and is rendered for built-in
+pairs:
+
+- for a pair differing in everything the level's tokens read (two editions with different years,
+  countries, formats, catalogue numbers and comments; two namesakes with different comments), the
+  same folder twice is an **error** — it cannot tell anything apart;
+- for a pair differing only in MBID, the same folder twice is a **warning**: such pairs are real, and
+  only `{Edition MbId}` / `{Artist MbId}` is sure to separate them;
+- rendering the primary name again when its telling tokens are empty is a **warning** —
+  `{ [Edition Disambiguation]}` alone is the gamble that most reissues have no comment.
+
+A conflict template that renders the taken name again (its telling token was empty) is not used: the
+collision stands and is reported, rather than reported as resolved. Suggested:
+`{Album Title} ({Release Year}) [{Edition MbId}]` and `{Artist Name} [{Artist MbId}]`.
+
+## MBIDs in paths
+
+An MBID in a folder name can go stale: MusicBrainz merges two releases, or a manager re-keys one, and
+the [migration](mb-migration.md) re-points the index to the new ID. It is not a new kind of risk — a
+title or a disambiguation comment changes more often than an ID, and a path holding `{Album Title}`
+drifts the same way — and a stale ID still works: MusicBrainz redirects a merged ID to what it was
+merged into, and nothing in Autotaggerr reads an identity back from a path.
+
+**Files are not moved when an identity changes.** Organise is never automatic, and an identity change
+moving files would turn approving a migration into a filesystem action nobody reviewed. Instead the
+migration's Activity event counts the files of the changed releases (and of the changed artists'
+releases) in native libraries that are no longer where their naming puts them
+(`components.MisplacedFiles`, cache-only), and says Organise moves them. The PATH row and the
+Organise dry run already show the new path.
 
 ## Tokens read from the file
 
@@ -213,12 +300,15 @@ previews moves for these characters, this list is what to correct.
   effective values, with errors and warnings under each and a live preview. The preview is
   `POST /naming/preview`, which validates and renders unsaved templates against four built-in
   sample releases (a plain album, a disc of a double album, a name with a slash, a name with
-  leading dots) — built in so a keystroke costs no MusicBrainz request and validation does not
+  leading dots), and the conflict templates, when set, against a second edition and a second
+  same-named artist as though their folders were taken (`conflict_samples`) — built in so a keystroke costs no MusicBrainz request and validation does not
   depend on the cache. It answers 200 for a template that would be rejected. Save is disabled while
   the preview reports an error, and `POST`/`PUT /tagger-profiles` reject the same templates with a
   400 (`checkProfileNaming`), so the API holds the rule without the UI.
 - **Item detail**: a `PATH` row above the tags, in the tag diff's colours —
-  `components.ComputeItemPath`, the file's own correlation rendered through the same function.
+  `components.ComputeItemPath`, the file's own correlation rendered through the same function, with
+  the library's occupancy, so a conflict template shows where it applies, with a line saying whose
+  folder the plain name is.
   Under a **Lidarr manager** it carries a note that the move will not be made: Lidarr tracks its
   files by path, and moving one would orphan Lidarr's record of it. The proposal is still shown,
   because it is what the profile says.
@@ -286,7 +376,9 @@ refuse. Lidarr renames its own files (*Media Management → Rename Tracks*).
 
 `modules/naming_test.go` (defaults, Lidarr's defaults accepted, the video rule, token spellings,
 the release-group authority, cleaning, truncation, every rejection, the widened recogniser, the
-Clean and The forms, the edition tokens), `TestImportRefusesToMixEditions` in `process/import_test.go`,
+Clean and The forms, the edition tokens), `modules/naming_conflict_test.go` (literal braces, conflict
+templates and their validation), `TestImportRefusesToMixEditions` in `process/import_test.go`,
+`process/naming_conflict_test.go` (import into a conflict folder, the incumbent rule in Organise),
 `components/naming_test.go` (`ComputeItemPath`, the Lidarr note, the fingerprint),
 `TestTaggerProfileNaming` in `routers/coverage_crud_test.go` (storage, 400s, info and preview).
 

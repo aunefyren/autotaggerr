@@ -222,6 +222,10 @@ func (r *Runner) ReviewImport(library models.Library, release models.MusicBrainz
 func (r *Runner) planImport(library models.Library, release models.MusicBrainzReleaseResponse, releaseGroup string, rows []ImportRow, replacing, replacingFiles map[string]bool) []ImportRow {
 	naming := components.TaggerForLibrary(r.db, library).Naming()
 	readsAudio := modules.NamingUsesAudio(naming)
+	// Who holds the folders this release would render into: with a conflict template,
+	// a folder another artist or edition already holds is not this import's to share.
+	// The editions being replaced hold nothing — they are leaving.
+	occupancy := components.NewLibraryOccupancy(r.db, library, naming, replacing)
 	releaseGroup = strings.TrimSpace(releaseGroup)
 	planned := make([]ImportRow, len(rows))
 	byTarget := map[string]int{}
@@ -247,7 +251,7 @@ func (r *Runner) planImport(library models.Library, release models.MusicBrainzRe
 
 		// The source's audio, read before it moves; the release group the review set,
 		// which is always known here — an import is where it is decided.
-		path, err := modules.RenderLibraryPath(naming, release, track.TrackID, modules.NamingFileFor(row.Source, readsAudio, &releaseGroup))
+		path, err := modules.RenderLibraryPathIn(naming, release, track.TrackID, modules.NamingFileFor(row.Source, readsAudio, &releaseGroup), occupancy)
 		if err != nil {
 			row.Error = err.Error()
 			planned[i] = row
@@ -474,7 +478,7 @@ func unidentifiedMessage(row ImportRow) string {
 }
 
 func otherEditionMessage(row ImportRow) string {
-	return fmt.Sprintf("%s goes into a folder that already holds %s — replace that edition, add an edition token such as {Edition Year} or {Edition Disambiguation} to the album folder template, or remove that edition first",
+	return fmt.Sprintf("%s goes into a folder that already holds %s — replace that edition, set an album folder conflict template such as {Album Title} ({Release Year}) [{Edition MbId}] in the tagger profile, or remove that edition first",
 		filepath.Base(row.Source), row.ConflictDetail)
 }
 

@@ -110,7 +110,7 @@ the reason, rather than leaving them out.
 | `exists` | a file is already at the target path | Replace, or skip |
 | `duplicate` | the library already indexes this track *of this edition* at another path — an MP3 being upgraded to FLAC | Replace, or skip |
 | `clash` | two files of this import render one target | fix the mapping or skip one; Replace cannot fix it |
-| `other_edition` | the album folder the file renders into already holds indexed files of a *different* edition | **Replace edition** (below) when it is this album's; otherwise an album folder template that tells editions apart, or remove that edition first; the row's Replace cannot fix it |
+| `other_edition` | the album folder the file renders into already holds indexed files of a *different* edition | **Replace edition** (below) when it is this album's; otherwise an [album folder conflict template](naming.md#conflict-templates), which names only the newcomer's folder, or an album folder template that tells editions apart, or remove that edition first; the row's Replace cannot fix it |
 | `unidentified` | the album folder holds audio files Autotaggerr has not identified (never processed, or unmatched), other than this import's own targets | process the library so they are identified — then the check is `other_edition` or nothing — or remove them; Replace cannot fix it |
 
 Clash detection ignores case, so two targets that differ only in case on a case-insensitive
@@ -142,7 +142,9 @@ being imported (`Runner.ReviewImport`, returned by the preview as `other_edition
 
 - **Keep both** — what an import does unless asked. Possible only when the naming gives each its
   own folder; where it renders both into one, the choice is disabled and says why (the folder
-  rule above), so the way on is to replace or to add an edition token.
+  rule above), so the way on is to replace, or to set an album folder
+  [conflict template](naming.md#conflict-templates) — with one, the newcomer gets a folder of its own
+  and the edition already there keeps its name.
 - **Replace it** — in `--danger-text`, with every file it deletes in the `title`. The request names
   the editions (`replace_editions`); the plan then treats them as gone: their files are no
   `other_edition`, and one at a target is no `exists`, since the edition's consent covers it.

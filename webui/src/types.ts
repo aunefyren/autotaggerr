@@ -94,14 +94,20 @@ export interface TaggerProfile {
   naming_album_folder: string;
   naming_media_folder: string;
   naming_track_file: string;
+  /** Conflict templates: used only where the primary folder is held by another artist or release. Empty means none. */
+  naming_artist_folder_conflict: string;
+  naming_album_folder_conflict: string;
 }
 
-/** The four naming templates, keyed as the Go NamingTemplates / NamingField. */
+/** The naming templates, keyed as the Go NamingTemplates / NamingField. */
 export interface NamingTemplates {
   artist_folder: string;
   album_folder: string;
   media_folder: string;
   track_file: string;
+  /** Used in place of artist_folder / album_folder only where that folder is another artist's or release's; no default. */
+  artist_folder_conflict: string;
+  album_folder_conflict: string;
 }
 
 export type NamingField = keyof NamingTemplates;
@@ -125,6 +131,8 @@ export interface NamingPreview {
     warnings?: Partial<Record<NamingField, string>>;
   };
   samples: { label: string; path?: string; error?: string }[];
+  /** The conflict templates rendered as though their folder were taken; empty when none is set. */
+  conflict_samples?: { label: string; path?: string; error?: string }[];
 }
 
 /** Where a file is against where its profile's naming would put it, relative to the library root. */
@@ -133,6 +141,8 @@ export interface PathDiff {
   desired: string;
   changed: boolean;
   note?: string;
+  /** Why the desired path uses a conflict template: whose folder its primary name is. */
+  conflict?: string;
 }
 
 export type BPMWrite = "" | "fill_empty" | "overwrite";

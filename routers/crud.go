@@ -423,6 +423,8 @@ type taggerProfileInput struct {
 	NamingAlbumFolder                  *string `json:"naming_album_folder"`
 	NamingMediaFolder                  *string `json:"naming_media_folder"`
 	NamingTrackFile                    *string `json:"naming_track_file"`
+	NamingArtistFolderConflict         *string `json:"naming_artist_folder_conflict"`
+	NamingAlbumFolderConflict          *string `json:"naming_album_folder_conflict"`
 }
 
 func (in taggerProfileInput) apply(p *models.TaggerProfile) {
@@ -479,6 +481,12 @@ func (in taggerProfileInput) apply(p *models.TaggerProfile) {
 	}
 	if in.NamingTrackFile != nil {
 		p.NamingTrackFile = strings.TrimSpace(*in.NamingTrackFile)
+	}
+	if in.NamingArtistFolderConflict != nil {
+		p.NamingArtistFolderConflict = strings.TrimSpace(*in.NamingArtistFolderConflict)
+	}
+	if in.NamingAlbumFolderConflict != nil {
+		p.NamingAlbumFolderConflict = strings.TrimSpace(*in.NamingAlbumFolderConflict)
 	}
 }
 
@@ -614,6 +622,9 @@ func (a *API) namingPreview(c *gin.Context) {
 		AlbumFolder:  strings.TrimSpace(in.AlbumFolder),
 		MediaFolder:  strings.TrimSpace(in.MediaFolder),
 		TrackFile:    strings.TrimSpace(in.TrackFile),
+
+		ArtistFolderConflict: strings.TrimSpace(in.ArtistFolderConflict),
+		AlbumFolderConflict:  strings.TrimSpace(in.AlbumFolderConflict),
 	}
 	check := modules.ValidateNamingTemplates(templates)
 	samples := []namingPreviewSample{}
@@ -626,7 +637,21 @@ func (a *API) namingPreview(c *gin.Context) {
 		}
 		samples = append(samples, out)
 	}
-	c.JSON(http.StatusOK, gin.H{"check": check, "samples": samples})
+	// The conflict templates, each rendered with its own level's folder taken: what the
+	// second of two editions, or of two same-named artists, would be named.
+	conflicts := []namingPreviewSample{}
+	if templates.ArtistFolderConflict != "" || templates.AlbumFolderConflict != "" {
+		for _, sample := range modules.NamingConflictSamples() {
+			out := namingPreviewSample{Label: sample.Label}
+			if path, err := modules.RenderLibraryPathIn(templates, sample.Release, sample.TrackID, sample.File, sample.Taken); err != nil {
+				out.Error = err.Error()
+			} else {
+				out.Path = filepath.ToSlash(path.Rel())
+			}
+			conflicts = append(conflicts, out)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"check": check, "samples": samples, "conflict_samples": conflicts})
 }
 
 // --- Libraries --------------------------------------------------------------

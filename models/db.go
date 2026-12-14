@@ -375,6 +375,10 @@ type TaggerProfile struct {
 	NamingAlbumFolder  string `json:"naming_album_folder"`
 	NamingMediaFolder  string `json:"naming_media_folder"`
 	NamingTrackFile    string `json:"naming_track_file"`
+	// The conflict templates, used only where the primary one renders a folder another
+	// artist or release already holds. Empty means none (see NamingTemplates).
+	NamingArtistFolderConflict string `json:"naming_artist_folder_conflict"`
+	NamingAlbumFolderConflict  string `json:"naming_album_folder_conflict"`
 	// The BPM settings used to live here and moved to Library, beside the analysis
 	// opt-in they depend on. Their old columns (bpm_write, bpm_min_confidence) are
 	// left in place by AutoMigrate and read once by the move_bpm_to_library data

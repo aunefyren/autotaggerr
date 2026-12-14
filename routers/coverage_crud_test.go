@@ -3,6 +3,7 @@ package routers
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/aunefyren/autotaggerr/models"
@@ -324,5 +325,28 @@ func TestTaggerProfileNaming(t *testing.T) {
 	samples, _ := preview["samples"].([]any)
 	if len(samples) == 0 || samples[0].(map[string]any)["path"] != "Fleetwood Mac/Rumours (1977)/02 Dreams.flac" {
 		t.Errorf("preview of the defaults = %v", samples)
+	}
+	if conflicts, _ := preview["conflict_samples"].([]any); len(conflicts) != 0 {
+		t.Errorf("no conflict template, conflict samples = %v", conflicts)
+	}
+
+	// The conflict templates: stored trimmed, refused when they cannot tell two
+	// editions apart, previewed as though their folder were taken.
+	if w := do(r, "PUT", "/api/v1/tagger-profiles/"+tp["id"].(string), token, map[string]any{
+		"naming_album_folder_conflict": " {Album Title} [{Edition MbId}] ", "naming_artist_folder_conflict": "{Artist Name} [{Artist MbId}]",
+	}); w.Code != http.StatusOK {
+		t.Fatalf("set conflict templates = %d: %s", w.Code, w.Body.String())
+	}
+	api.DB.First(&stored, "id = ?", tp["id"])
+	if stored.NamingAlbumFolderConflict != "{Album Title} [{Edition MbId}]" || stored.NamingArtistFolderConflict != "{Artist Name} [{Artist MbId}]" {
+		t.Errorf("stored conflict templates = %q, %q", stored.NamingAlbumFolderConflict, stored.NamingArtistFolderConflict)
+	}
+	if w := do(r, "PUT", "/api/v1/tagger-profiles/"+tp["id"].(string), token, map[string]any{"naming_album_folder_conflict": "{Album Title} copy"}); w.Code != http.StatusBadRequest {
+		t.Errorf("a conflict template blind to editions = %d, want 400: %s", w.Code, w.Body.String())
+	}
+	preview = decodeJSON[map[string]any](t, r, "POST", "/api/v1/naming/preview", token, map[string]any{"album_folder_conflict": "{Album Title} {{{Edition MbId}}}"})
+	conflicts, _ := preview["conflict_samples"].([]any)
+	if len(conflicts) != 2 || !strings.Contains(conflicts[0].(map[string]any)["path"].(string), "Rumours {") {
+		t.Errorf("conflict preview = %v", conflicts)
 	}
 }

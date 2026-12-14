@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/aunefyren/autotaggerr/collection"
+	"github.com/aunefyren/autotaggerr/components"
 	"github.com/aunefyren/autotaggerr/events"
 	"github.com/aunefyren/autotaggerr/files"
 	"github.com/aunefyren/autotaggerr/logger"
@@ -287,15 +288,26 @@ func (a *API) recordMigrationDecision(row models.MusicbrainzMigration, outcome, 
 	if detail != "" {
 		summary += " — " + detail
 	}
+	// Nothing moves with an identity; say when the change left files where their
+	// naming no longer puts them (docs/naming.md#mbids-in-paths).
+	misplaced := 0
+	if outcome == models.EventItemStatusMigrated {
+		misplaced = components.MisplacedFiles(a.DB, components.MigratedReleases(a.DB,
+			[]components.MigrationOutcome{{EntityType: row.EntityType, NewMBID: row.NewMBID}}))
+		if misplaced > 0 {
+			summary += fmt.Sprintf(" · %d files no longer where their naming puts them — Organise moves them", misplaced)
+		}
+	}
 	events.Finish(a.DB, ev, status, summary, map[string]any{
-		"decision":    outcome,
-		"by":          "user",
-		"source":      row.SourceType(),
-		"entity_type": row.EntityType,
-		"kind":        row.Kind,
-		"old_mb_id":   row.OldMBID,
-		"new_mb_id":   row.NewMBID,
-		"name":        row.Name,
+		"files_to_organise": misplaced,
+		"decision":          outcome,
+		"by":                "user",
+		"source":            row.SourceType(),
+		"entity_type":       row.EntityType,
+		"kind":              row.Kind,
+		"old_mb_id":         row.OldMBID,
+		"new_mb_id":         row.NewMBID,
+		"name":              row.Name,
 	})
 }
 

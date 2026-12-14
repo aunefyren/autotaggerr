@@ -197,6 +197,9 @@ type mcpTaggerProfileRow struct {
 	NamingAlbumFolder      string `json:"naming_album_folder,omitempty"`
 	NamingMediaFolder      string `json:"naming_media_folder,omitempty"`
 	NamingTrackFile        string `json:"naming_track_file,omitempty"`
+	// The conflict templates, used only where the primary folder is another's.
+	NamingArtistFolderConflict string `json:"naming_artist_folder_conflict,omitempty"`
+	NamingAlbumFolderConflict  string `json:"naming_album_folder_conflict,omitempty"`
 }
 
 func (a *API) addMCPOverviewTools(server *mcp.Server) {
@@ -337,6 +340,7 @@ func (a *API) mcpGetConfiguration(_ context.Context, _ *mcp.CallToolRequest, _ m
 			MusicBrainzReleaseType: p.MusicBrainzReleaseType, IgnoreRemixEditions: p.IgnoreRemixEditions, OriginalDateAsDate: p.OriginalDateAsDate,
 			NamingArtistFolder: p.NamingArtistFolder, NamingAlbumFolder: p.NamingAlbumFolder,
 			NamingMediaFolder: p.NamingMediaFolder, NamingTrackFile: p.NamingTrackFile,
+			NamingArtistFolderConflict: p.NamingArtistFolderConflict, NamingAlbumFolderConflict: p.NamingAlbumFolderConflict,
 		})
 	}
 	return nil, out, nil

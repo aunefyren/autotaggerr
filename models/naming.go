@@ -29,6 +29,14 @@ type NamingTemplates struct {
 	// TrackFile is the file name without its extension; the file's own extension is
 	// kept as it is.
 	TrackFile string `json:"track_file"`
+	// ArtistFolderConflict and AlbumFolderConflict are used in place of their level's
+	// template only when the folder it renders is already held by a different artist
+	// (or a different release, for the album folder) — so a second edition, or a
+	// second artist of the same name, gets a folder of its own without renaming every
+	// other one. Empty means none: the collision is a conflict, as it always was. They
+	// have no default. See docs/naming.md#conflict-templates.
+	ArtistFolderConflict string `json:"artist_folder_conflict"`
+	AlbumFolderConflict  string `json:"album_folder_conflict"`
 }
 
 // DefaultNamingTemplates is what an unedited profile renders.
@@ -41,7 +49,8 @@ func DefaultNamingTemplates() NamingTemplates {
 	}
 }
 
-// WithDefaults fills every empty template with its default.
+// WithDefaults fills every empty template with its default. The conflict templates
+// have none and stay as they are.
 func (n NamingTemplates) WithDefaults() NamingTemplates {
 	d := DefaultNamingTemplates()
 	if n.ArtistFolder == "" {
@@ -66,6 +75,9 @@ func (t TaggerProfile) Naming() NamingTemplates {
 		AlbumFolder:  t.NamingAlbumFolder,
 		MediaFolder:  t.NamingMediaFolder,
 		TrackFile:    t.NamingTrackFile,
+
+		ArtistFolderConflict: t.NamingArtistFolderConflict,
+		AlbumFolderConflict:  t.NamingAlbumFolderConflict,
 	}.WithDefaults()
 }
 
@@ -77,4 +89,7 @@ type PathDiff struct {
 	Changed bool   `json:"changed"`
 	// Note says why a proposed move will not be acted on, when it will not.
 	Note string `json:"note,omitempty"`
+	// Conflict says why the desired path uses a conflict template: which folder its
+	// primary name was already held by someone else in.
+	Conflict string `json:"conflict,omitempty"`
 }

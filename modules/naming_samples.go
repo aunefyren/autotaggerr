@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"encoding/json"
 	"strconv"
 
 	"github.com/aunefyren/autotaggerr/models"
@@ -113,4 +114,80 @@ func NamingSamples() []NamingSample {
 // that neither can be right by accident.
 func namingDiscProbe() NamingSample {
 	return NamingSample{Label: "disc 2, track 5", Release: sampleWhiteAlbum, TrackID: sampleID("55"), File: sampleFLAC}
+}
+
+// namingConflictPair is what a conflict template is checked against: First, an Unlike
+// release that differs from it in everything the level's tokens read, and a Twin that
+// differs from it only in MBID.
+type namingConflictPair struct {
+	First, Unlike, Twin NamingSample
+}
+
+// namingConflictProbe is the pair for a conflict template: same-named artists for the
+// artist folder, editions of one album for the album folder.
+func namingConflictProbe(field NamingField) namingConflictPair {
+	if field.base() == NamingArtistFolder {
+		return namingConflictPair{
+			First:  sampleNamesake(sampleID("05"), "", sampleID("15"), sampleID("81")),
+			Unlike: sampleNamesake(sampleID("06"), "1960s band", sampleID("16"), sampleID("82")),
+			Twin:   sampleNamesake(sampleID("07"), "", sampleID("17"), sampleID("83")),
+		}
+	}
+	edition := func(id, trackID, date, country, format, catalog, comment string) NamingSample {
+		r := sampleRumours
+		r.ID, r.Date, r.Country, r.Disambiguation = id, date, country, comment
+		r.Media = []models.MusicBrainzMedia{{Position: 1, Format: format, Tracks: []models.Track{
+			sampleTrack(trackID, 1, "Second Hand News", r.ArtistCredit),
+		}}}
+		// LabelInfo is an anonymous struct, so the one field is set the way MusicBrainz
+		// would set it.
+		r.LabelInfo = nil
+		_ = json.Unmarshal([]byte(`[{"catalog-number":`+strconv.Quote(catalog)+`}]`), &r.LabelInfo)
+		return NamingSample{Label: "an edition of " + r.Title, Release: r, TrackID: trackID, File: sampleFLAC}
+	}
+	return namingConflictPair{
+		First:  edition(sampleID("91"), sampleID("94"), "1977-02-04", "GB", "Vinyl", "K 56344", ""),
+		Unlike: edition(sampleID("92"), sampleID("95"), "2004-03-22", "US", "CD", "R2 73001", "remaster"),
+		Twin:   edition(sampleID("93"), sampleID("96"), "1977-02-04", "GB", "Vinyl", "K 56344", ""),
+	}
+}
+
+// sampleNamesake is an album by an artist named Nirvana: one of several real artists
+// of that name, told apart by MusicBrainz's comment where there is one.
+func sampleNamesake(artistID, comment, releaseID, trackID string) NamingSample {
+	credit := []models.ArtistCredit{{Name: "Nirvana", Artist: models.Artist{ID: artistID, Name: "Nirvana", SortName: "Nirvana", Disambiguation: comment}}}
+	r := sampleRelease(releaseID, releaseID, "Nevermind", "1991-09-24", credit,
+		models.MusicBrainzMedia{Position: 1, Format: "CD", Tracks: []models.Track{sampleTrack(trackID, 1, "Breed", credit)}})
+	return NamingSample{Label: "an album by an artist named Nirvana", Release: r, TrackID: trackID, File: sampleFLAC}
+}
+
+// NamingEverythingTaken is an occupancy in which every folder is someone else's, so
+// each level with a conflict template renders it.
+var NamingEverythingTaken NamingOccupancy = namingAllTaken{}
+
+// namingLevelTaken takes the folders of one level only.
+type namingLevelTaken struct{ artist, album bool }
+
+func (n namingLevelTaken) ArtistFolderTaken(string, string) bool        { return n.artist }
+func (n namingLevelTaken) AlbumFolderTaken(string, string, string) bool { return n.album }
+
+// NamingConflictSample is a sample with the occupancy it is previewed in: the folder of
+// its own level taken, the other free.
+type NamingConflictSample struct {
+	NamingSample
+	Taken NamingOccupancy `json:"-"`
+}
+
+// NamingConflictSamples are what the profile editor previews the conflict templates
+// against: an edition arriving where another edition of its album is, and an album of
+// an artist arriving where a same-named artist is.
+func NamingConflictSamples() []NamingConflictSample {
+	album := namingConflictProbe(NamingAlbumFolderConflict).Unlike
+	album.Label = "a second edition of an album"
+	artist := namingConflictProbe(NamingArtistFolderConflict).Unlike
+	artist.Label = "a second artist of the same name"
+	return []NamingConflictSample{
+		{NamingSample: album, Taken: namingLevelTaken{album: true}},
+		{NamingSample: artist, Taken: namingLevelTaken{artist: true}},
+	}
 }

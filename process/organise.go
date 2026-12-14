@@ -129,6 +129,27 @@ func (r *Runner) PlanOrganise(scope OrganiseScope) (OrganisePlan, error) {
 	}
 	sort.Strings(plan.Libraries)
 
+	// Each library's folders and who holds them, so a conflict template is used only
+	// where the primary name is someone else's (docs/naming.md#conflict-templates).
+	occupancy := map[uuid.UUID]*components.LibraryOccupancy{}
+	for id, l := range libraries {
+		if l.managed || (l.naming.ArtistFolderConflict == "" && l.naming.AlbumFolderConflict == "") {
+			continue
+		}
+		occ := components.NewLibraryOccupancy(r.db, l.library, l.naming, nil)
+		if scope.wholeLibrary() {
+			occ.LoadAll()
+		}
+		occupancy[id] = occ
+	}
+	type pending struct {
+		row     OrganiseRow
+		release models.MusicBrainzReleaseResponse
+		trackID string
+		file    modules.NamingFile
+	}
+	var todo []pending
+
 	releases := map[string]models.MusicBrainzReleaseResponse{}
 	for _, item := range items {
 		lib, ok := libraries[item.LibraryID]
@@ -153,7 +174,20 @@ func (r *Runner) PlanOrganise(scope OrganiseScope) (OrganisePlan, error) {
 		// A release group never recorded, or audio that could not be read, names the
 		// file without the token — Lidarr's rule (see modules.NamingFile).
 		file := modules.NamingFileFor(item.Path, lib.readsAudio, item.ReleaseGroup)
-		path, err := modules.RenderLibraryPath(lib.naming, release, item.MBReleaseTrackID, file)
+		todo = append(todo, pending{row: row, release: release, trackID: item.MBReleaseTrackID, file: file})
+	}
+
+	render := func(p pending) (modules.LibraryPath, error) {
+		lib := libraries[p.row.LibraryID]
+		var occ modules.NamingOccupancy
+		if o, ok := occupancy[p.row.LibraryID]; ok {
+			occ = o
+		}
+		return modules.RenderLibraryPathIn(lib.naming, p.release, p.trackID, p.file, occ)
+	}
+	for _, p := range todo {
+		row, lib := p.row, libraries[p.row.LibraryID]
+		path, err := render(p)
 		if err != nil {
 			row.Reason = "its path could not be rendered: " + err.Error()
 			plan.Skipped = append(plan.Skipped, row)

@@ -97,6 +97,7 @@ function PathRow({ path, error }: { path?: PathDiff; error?: string }) {
         ) : (
           <span className="diffv same">{path.current}</span>
         )}
+        {path?.conflict && <span className="dim" style={{ fontFamily: "var(--font-sans)", fontSize: 11 }}>{path.conflict}</span>}
         {path?.note && <span className="dim" style={{ fontFamily: "var(--font-sans)", fontSize: 11 }}>{path.note}</span>}
       </div>
     </div>

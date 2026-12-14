@@ -53,8 +53,9 @@ func ComputeItemDiff(db *gorm.DB, meta metadata.MetadataSource, item models.Libr
 }
 
 // ComputeItemPath returns where one indexed file is against where its library's
-// naming templates would put it. It renders through modules.RenderLibraryPath, the
-// renderer a move would use, so the preview cannot disagree with the move.
+// naming templates would put it. It renders through modules.RenderLibraryPathIn with
+// the library's occupancy, as a move would, so the preview cannot disagree with the
+// move.
 func ComputeItemPath(db *gorm.DB, meta metadata.MetadataSource, item models.LibraryItem) (*models.PathDiff, error) {
 	if item.MBReleaseID == "" || item.MBReleaseTrackID == "" {
 		return nil, fmt.Errorf("this file has no MusicBrainz correlation yet — scan it first")
@@ -70,7 +71,7 @@ func ComputeItemPath(db *gorm.DB, meta metadata.MetadataSource, item models.Libr
 	}
 	naming := TaggerForLibrary(db, library).Naming()
 	file := modules.NamingFileFor(item.Path, modules.NamingUsesAudio(naming), item.ReleaseGroup)
-	desired, err := modules.RenderLibraryPath(naming, response, item.MBReleaseTrackID, file)
+	desired, err := modules.RenderLibraryPathIn(naming, response, item.MBReleaseTrackID, file, NewLibraryOccupancy(db, library, naming, nil))
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +85,7 @@ func ComputeItemPath(db *gorm.DB, meta metadata.MetadataSource, item models.Libr
 		Desired: norm.NFC.String(filepath.ToSlash(desired.Rel())),
 	}
 	diff.Changed = diff.Current != diff.Desired
+	diff.Conflict = PathConflictNote(desired)
 
 	// Lidarr tracks its files by path, so moving one under it would orphan Lidarr's
 	// record of the file. The proposal is still shown — it is what this profile would
@@ -94,4 +96,17 @@ func ComputeItemPath(db *gorm.DB, meta metadata.MetadataSource, item models.Libr
 		}
 	}
 	return diff, nil
+}
+
+// PathConflictNote says why a rendered path used a conflict template, or "" when it
+// did not.
+func PathConflictNote(path modules.LibraryPath) string {
+	var notes []string
+	if path.ArtistTaken != "" {
+		notes = append(notes, fmt.Sprintf("%q belongs to another artist, so the artist folder uses its conflict template.", path.ArtistTaken))
+	}
+	if path.AlbumTaken != "" {
+		notes = append(notes, fmt.Sprintf("%q belongs to another release, so the album folder uses its conflict template.", path.AlbumTaken))
+	}
+	return strings.Join(notes, " ")
 }
