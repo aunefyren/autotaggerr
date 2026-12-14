@@ -49,6 +49,12 @@ neither does "remastered", because a remaster is another master of the same vers
 Copies are compared within one album *and* one version. Two versions of a recording are at most
 `across_releases`, and are never hashed against each other.
 
+**Two tracks of one release are not copies either** (`copies`, `DuplicateFile.TrackMBID`). A release
+can list one recording twice — the 2017 *Saturday Night Fever* has "How Deep Is Your Love" on disc 1
+and again on disc 2 — and needs a file for each track, so removing either leaves the album short.
+Such files are never paired or hashed against each other, and a group made only of them is not
+listed. A second file of the *same* track still is a copy.
+
 **A single on its album is the one cross-album case shown by default.** A copy on a single, beside
 a copy of the same version on an album, is `single_on_album`. The album has the track, so the
 single is redundant, which is often why someone opens this page. A radio edit or remix single is

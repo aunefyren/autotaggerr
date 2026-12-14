@@ -192,6 +192,45 @@ func TestDuplicateLevels(t *testing.T) {
 	}
 }
 
+// onTrack places the item on a given track of its release.
+func onTrack(id string) fileOpt {
+	return func(i *models.LibraryItem) { i.MBReleaseTrackID = id }
+}
+
+// TestDuplicatesRepeatedTrack: a release that lists one recording on two tracks (the
+// production case: a 2017 Saturday Night Fever with "How Deep Is Your Love" on disc 1
+// and again on disc 2) needs a file for each, so the two are not copies. A real copy
+// of one of those tracks still is.
+func TestDuplicatesRepeatedTrack(t *testing.T) {
+	db := testDB(t)
+	lib := addLibrary(t, db, "music", true)
+	album(t, db, "rel-snf", "rg-snf", "Saturday Night Fever", "Album", "Soundtrack")
+
+	addItem(t, db, lib, "/music/snf/CD 01/02.flac", "rel-snf", "rec-repeat", onTrack("t-d1-2"), hashed("a"))
+	addItem(t, db, lib, "/music/snf/CD 02/03.flac", "rel-snf", "rec-repeat", onTrack("t-d2-3"))
+
+	report, err := Duplicates(db, DuplicateOptions{IncludeAcrossReleases: true, IncludeCompilations: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasGroup(report, "rec-repeat") {
+		t.Errorf("two tracks of one release reported as duplicates: %+v", groupFor(t, report, "rec-repeat"))
+	}
+	if unchecked, _ := UncheckedCandidates(db); len(unchecked) != 0 {
+		t.Errorf("unchecked candidates = %+v, want none: another track is no copy to hash against", unchecked)
+	}
+
+	// A second file of disc 2's track is a copy, and the group comes back for it.
+	addItem(t, db, lib, "/music/snf/CD 02/03 (1).flac", "rel-snf", "rec-repeat", onTrack("t-d2-3"))
+	report, _ = Duplicates(db, DuplicateOptions{})
+	if g := groupFor(t, report, "rec-repeat"); g.Level != LevelSameFormat || !g.AudioUnchecked {
+		t.Errorf("a copy of one track = %+v, want same_format, unchecked", g)
+	}
+	if unchecked, _ := UncheckedCandidates(db); len(unchecked) != 2 {
+		t.Errorf("unchecked candidates = %d, want the two unhashed copies of disc 2's track", len(unchecked))
+	}
+}
+
 // TestDuplicatesLibraries: files in different libraries are compared only on request,
 // disabled libraries never, and one library's view only sees its own files.
 func TestDuplicatesLibraries(t *testing.T) {

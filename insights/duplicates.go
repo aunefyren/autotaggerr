@@ -77,11 +77,15 @@ type DuplicateFile struct {
 	Path        string `json:"path"`
 	// RelativePath is Path below its library's root, which is how the page shows it;
 	// empty when the file is not under the root.
-	RelativePath     string `json:"relative_path"`
-	Format           string `json:"format"`
-	Lossless         bool   `json:"lossless"`
-	Size             int64  `json:"size"`
-	ReleaseMBID      string `json:"release_mb_id"`
+	RelativePath string `json:"relative_path"`
+	Format       string `json:"format"`
+	Lossless     bool   `json:"lossless"`
+	Size         int64  `json:"size"`
+	ReleaseMBID  string `json:"release_mb_id"`
+	// TrackMBID is the track of the release the file fills. A release can list one
+	// recording on two tracks (a bonus disc repeating a hit): those files are two
+	// tracks of the tracklist, not two copies, and are never compared (see copies).
+	TrackMBID        string `json:"track_mb_id,omitempty"`
 	ReleaseTitle     string `json:"release_title"`
 	ReleaseGroupMBID string `json:"release_group_mb_id"`
 	ReleaseType      string `json:"release_type"`
@@ -373,11 +377,25 @@ func relativeTo(root, path string) string {
 	return filepath.ToSlash(rel)
 }
 
-// classify decides a group's level from its files. Files are compared only with
-// files on the same album (release group): the same recording on two albums is
-// LevelAcrossReleases however alike the copies are, because deleting either loses
-// an album. Within an album the most actionable pair decides.
-func classify(group *DuplicateGroup) {
+// copies reports whether two files of one recording are copies of each other: on
+// the same album (and version), and not two different tracks of one release. A
+// release that lists the recording twice — the 2017 Saturday Night Fever with "How
+// Deep Is Your Love" on disc 1 and again on disc 2 — needs a file for each track, so
+// neither file is a spare and removing one leaves the album incomplete.
+func copies(a, b DuplicateFile) bool {
+	if albumKey(a) != albumKey(b) {
+		return false
+	}
+	return a.ReleaseMBID != b.ReleaseMBID || a.TrackMBID == "" || b.TrackMBID == "" || a.TrackMBID == b.TrackMBID
+}
+
+// classify decides a group's level from its files, and reports false when the group
+// is no duplicate at all. Files are compared only with files on the same album
+// (release group): the same recording on two albums is LevelAcrossReleases however
+// alike the copies are, because deleting either loses an album. Within an album the
+// most actionable pair of copies decides; files that are different tracks of one
+// release are not copies (see copies), so a group of only those is dropped.
+func classify(group *DuplicateGroup) bool {
 	byAlbum := map[string][]DuplicateFile{}
 	for _, f := range group.Files {
 		byAlbum[albumKey(f)] = append(byAlbum[albumKey(f)], f)
@@ -385,10 +403,15 @@ func classify(group *DuplicateGroup) {
 
 	best := LevelAcrossReleases
 	unchecked := false
+	paired := false
 	for _, files := range byAlbum {
 		for i := 0; i < len(files); i++ {
 			for j := i + 1; j < len(files); j++ {
 				a, b := files[i], files[j]
+				if !copies(a, b) {
+					continue
+				}
+				paired = true
 				level := LevelSameFormat
 				switch {
 				case a.AudioHash != "" && a.AudioHash == b.AudioHash:
@@ -403,6 +426,9 @@ func classify(group *DuplicateGroup) {
 				}
 			}
 		}
+	}
+	if !paired && len(byAlbum) < 2 {
+		return false
 	}
 	if best == LevelAcrossReleases && singleOnAlbum(group.Files) {
 		best = LevelSingleOnAlbum
@@ -422,6 +448,7 @@ func classify(group *DuplicateGroup) {
 			seen[f.AudioHash] = true
 		}
 	}
+	return true
 }
 
 // singleOnAlbum reports a copy on a single beside a copy of the same version on an
@@ -495,6 +522,7 @@ func groupItems(db *gorm.DB, items []models.LibraryItem, acrossLibraries bool) [
 				Lossless:         losslessFormats[format],
 				Size:             item.Size,
 				ReleaseMBID:      item.MBReleaseID,
+				TrackMBID:        item.MBReleaseTrackID,
 				ReleaseTitle:     info.title,
 				ReleaseGroupMBID: info.group,
 				ReleaseType:      info.primaryType,
@@ -513,7 +541,9 @@ func groupItems(db *gorm.DB, items []models.LibraryItem, acrossLibraries bool) [
 			group.Files = append(group.Files, file)
 		}
 		group.Libraries = len(inLibrary)
-		classify(&group)
+		if !classify(&group) {
+			continue
+		}
 		groups = append(groups, group)
 	}
 	return groups
@@ -603,16 +633,18 @@ func uncheckedIn(groups []DuplicateGroup, items []models.LibraryItem) []models.L
 
 	var out []models.LibraryItem
 	for _, group := range groups {
-		type slot struct{ album, format string }
-		counts := map[slot]int{}
-		for _, f := range group.Files {
-			counts[slot{albumKey(f), f.Format}]++
-		}
-		for _, f := range group.Files {
-			if counts[slot{albumKey(f), f.Format}] < 2 || f.AudioHash != "" {
+		for i, f := range group.Files {
+			if f.AudioHash != "" {
 				continue
 			}
-			out = append(out, byID[f.ItemID])
+			// A hash matters only beside a copy in the same format: another track of
+			// the same release is not one (see copies).
+			for j, g := range group.Files {
+				if i != j && g.Format == f.Format && copies(f, g) {
+					out = append(out, byID[f.ItemID])
+					break
+				}
+			}
 		}
 	}
 	return out
