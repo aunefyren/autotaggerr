@@ -2,12 +2,14 @@ package routers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aunefyren/autotaggerr/artwork"
 	"github.com/aunefyren/autotaggerr/collection"
@@ -52,6 +54,17 @@ func setupAPI(t *testing.T) (*gin.Engine, *API) {
 	}
 
 	scanRunner := process.NewRunner(db, models.ConfigStruct{AutotaggerrVersion: "test"})
+	// A handler that queues a job (a re-tag, a scan) returns 202 and leaves the work to
+	// the runner's worker goroutine. Left running, that job outlives the test and reads
+	// process globals — files.ConfigFile — while the next test's fixture rewrites them,
+	// which the race detector reports against whichever test happens to be next.
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := scanRunner.Shutdown(ctx); err != nil {
+			t.Errorf("shutdown scan runner: %v", err)
+		}
+	})
 	api := &API{
 		DB:         db,
 		Scan:       scanRunner,
