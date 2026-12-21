@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/aunefyren/autotaggerr/components"
 	"github.com/aunefyren/autotaggerr/modules"
@@ -24,19 +25,40 @@ import (
 // to send megabytes.
 const artworkMaxSize = 1200
 
+// artworkURLExtensions are the suffixes an artwork URL may carry after the MBID.
+// The UI always asks for "<mbid>.jpg": log-watchers such as CrowdSec's
+// http-crawl-non_statics scenario count GET requests for *distinct extensionless
+// paths*, and a collection page asks for one image per row, so a bare-MBID URL made
+// scrolling past forty artists look like a crawler and got the user banned. With an
+// image extension the request is classed as a static asset, which it is. The suffix
+// is only a label: the response's Content-Type is what the browser renders by, so a
+// PNG served under ".jpg" displays correctly. The bare MBID still works.
+var artworkURLExtensions = []string{".jpg", ".jpeg", ".png", ".webp"}
+
+// trimArtworkExtension strips one known image extension (any case) from an MBID param.
+func trimArtworkExtension(mbid string) string {
+	lower := strings.ToLower(mbid)
+	for _, ext := range artworkURLExtensions {
+		if strings.HasSuffix(lower, ext) {
+			return mbid[:len(mbid)-len(ext)]
+		}
+	}
+	return mbid
+}
+
 // artwork serves one image for a MusicBrainz entity:
 //
-//	GET /artwork/release-group/:mbid          front cover
-//	GET /artwork/release/:mbid                front cover
-//	GET /artwork/artist/:mbid?kind=thumb      artist portrait
-//	GET /artwork/artist/:mbid?kind=background artist backdrop
+//	GET /artwork/release-group/:mbid[.jpg]          front cover
+//	GET /artwork/release/:mbid[.jpg]                front cover
+//	GET /artwork/artist/:mbid[.jpg]?kind=thumb      artist portrait
+//	GET /artwork/artist/:mbid[.jpg]?kind=background artist backdrop
 //
 // A missing image is a 204 with no body: the <img> tag's error event is what the UI
 // acts on, and "this album has no cover" is the ordinary case, not something to
 // report as a failure.
 func (a *API) artwork(c *gin.Context) {
 	entity := c.Param("entity")
-	mbid := c.Param("mbid")
+	mbid := trimArtworkExtension(c.Param("mbid"))
 
 	kind := c.DefaultQuery("kind", modules.ArtworkKindFront)
 	if entity == modules.ArtworkEntityArtist && c.Query("kind") == "" {

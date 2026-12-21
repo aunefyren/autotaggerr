@@ -392,3 +392,27 @@ func TestArtworkRefreshRoutesRequireAuth(t *testing.T) {
 		}
 	}
 }
+
+// The UI asks for "<mbid>.jpg" so log-watchers (CrowdSec's http-crawl-non_statics)
+// class the request as a static asset instead of a crawl. The suffix must resolve to
+// the same image as the bare MBID, which must keep working for old cached pages.
+func TestArtworkAcceptsImageExtension(t *testing.T) {
+	r, db := artworkAPI(t)
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(artworkJPEG)
+	}))
+	defer stub.Close()
+	addDataSource(t, db, models.DataSourceTypeCoverArtArchive, stub.URL, "", true)
+
+	for _, suffix := range []string{".jpg", ".JPG", ".png", ""} {
+		w := getArtwork(r, "/api/v1/artwork/release-group/"+artworkTestMBID+suffix+"?size=250")
+		if w.Code != http.StatusOK {
+			t.Errorf("suffix %q: status = %d, want 200: %s", suffix, w.Code, w.Body.String())
+			continue
+		}
+		if w.Body.Len() != len(artworkJPEG) {
+			t.Errorf("suffix %q: body = %d bytes, want %d", suffix, w.Body.Len(), len(artworkJPEG))
+		}
+	}
+}

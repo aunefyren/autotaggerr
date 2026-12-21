@@ -1571,6 +1571,15 @@ files, and a log-watcher in front of the app (fail2ban and friends) bans the use
 browsing. 204 is also the more honest reading — the request was understood and answered, and the
 answer is that there is no image for this entity.
 
+**Artwork URLs end in `.jpg`** (`/artwork/artist/<mbid>.jpg?size=250`), whatever the image's real
+format. CrowdSec's `crowdsecurity/http-crawl-non_statics` scenario counts GET requests per client
+for *distinct non-static paths*, where "static" means the path (query string removed) ends in a known asset
+extension. It bans the client after 40 such requests, draining one every 0.5s. A bare MBID has no
+extension, so each row's image counted as one more distinct non-static hit, and scrolling the
+collection banned the user. With `.jpg` the requests are classed as the static assets they are. The
+suffix is only a label: the browser renders by `Content-Type`, so a fanart.tv PNG still displays.
+The handler strips `.jpg`/`.jpeg`/`.png`/`.webp` from the MBID, and the bare MBID still works.
+
 The empty body still fires the `<img>` error event, so the monogram tile takes over exactly as
 before. Serving a placeholder image instead would suppress that event and replace a tile showing the
 artist's initials with a generic glyph, to fix something that is only about status codes.
