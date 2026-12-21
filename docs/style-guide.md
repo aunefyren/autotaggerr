@@ -346,6 +346,14 @@ Concise specs; the SPA implements each as one reusable component. States listed 
   fanart.tv for artist images (needs a key; absent means monograms, never an error state). Both are
   proxied and cached by the app, never hot-linked. Nothing waits on artwork.
 - **Coverage meter** (`.coverage`, `CoverageBar.tsx`) — see *Signature* below.
+- **Shortfall badge** (`ShortfallBadge.tsx`) — what a want still lacks, as a status pill whose
+  label is the fact: "Not on disk", "Missing: Tarzan (NO, 1999)", "9 of 12 tracks", "2 of 5 songs
+  missing". It has to read without hover, because "wanted" alone was what hid a missing second
+  edition behind an owned first one. **Missing** (nothing of the want on disk) is `pill-chg`, the
+  accent the Missing column already spends on wanted-not-on-disk. **Partial** is `pill-warn`, the
+  disk marker's ◐. Several wants show the worst and "+N more"; the `title` lists every one. Name
+  the edition where the surface knows its name, and say "Edition not on disk" where it does not.
+  Never invent a label from an MBID.
 - **Disk marker** (`.disk-marker`, `DiskMarker`) — `○` none, `◐` partial, `●` complete, coloured
   `--text-muted` / `--warning-text` / `--diff-add-text`. Always paired with a `title`; it is what
   keeps ownership from being conveyed by colour alone.
@@ -516,6 +524,11 @@ Concise specs; the SPA implements each as one reusable component. States listed 
   words for one idea is what made the earlier version unreadable. The default breadth is
   **"any edition"** — not "any release", which was the same idea in a second vocabulary; what
   MusicBrainz calls a *release* the UI calls an **edition**, everywhere.
+  What a want lacks has three words. **Missing**: nothing of the want on disk, and that includes a
+  wanted edition of an album held in another one. **Incomplete**: a wanted album or edition on disk
+  but short of tracks. It is not **Partial**, which is any owned album short of tracks, wanted or
+  not. **Songs**: particular tracks asked for, counted as songs ("2 of 5 songs missing"), never as
+  a partial edition.
 - **Fielded search** (`.field-grid`) — a responsive grid of short, labelled inputs (eyebrow label
   above, `auto-fit` at 150px) that are read as **one** query, not a sequence of steps. Use it when
   free text cannot separate the results that matter: the common fields stay visible, the rest sit

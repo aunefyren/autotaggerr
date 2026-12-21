@@ -12,6 +12,7 @@ import {
   ExternalLink,
   ReleaseTracks,
   ScanStatus,
+  Shortfall,
 } from "../types";
 import { ConfirmDialog, ErrorNote, Pill } from "../components/ui";
 import { RecorrelateDialog } from "../components/RecorrelateDialog";
@@ -22,6 +23,7 @@ import { ExternalLinks } from "../components/ExternalLinks";
 import { mediaSummary } from "../components/mediaSummary";
 import { useToast } from "../toast";
 import { Artwork } from "../components/Artwork";
+import { ShortfallBadge } from "../components/ShortfallBadge";
 import { CoverageBar, DiskMarker } from "../components/CoverageBar";
 import { Browse, FilterChip, matches, sortRows, useBrowse } from "../components/browse";
 import {
@@ -249,6 +251,12 @@ export default function ReleaseGroup() {
   if (err) return <ErrorNote message={err} />;
 
   const summary = wantSummary({ isWanted, anyEditionOn, anyDesire, editionDesires, derivedWant, derivedReason, editions });
+  const editionName = (id: string) => {
+    const e = editions.find((ed) => ed.id === id);
+    if (!e) return undefined;
+    const facts = [e.country, (e.date || "").slice(0, 4)].filter(Boolean).join(", ");
+    return facts ? `${e.title} (${facts})` : e.title;
+  };
 
   return (
     <div className="stack">
@@ -315,6 +323,9 @@ export default function ReleaseGroup() {
             {/* What is stored, in one sentence. This replaces the scope buttons:
                 the checkboxes below are the control, and this is the readout. */}
             <span style={{ color: isWanted ? "var(--accent-text)" : "var(--text-dim)" }}>{summary}</span>
+            {/* What the wants still lack, named by edition: owning one pressing does
+                nothing for a want of another. */}
+            <ShortfallBadge outstanding={rg?.outstanding} editionName={editionName} />
             {libraries.multi && (rg?.libraries?.length ?? 0) > 0 && (
               <>
                 <span className="sep">·</span>
@@ -490,6 +501,7 @@ export default function ReleaseGroup() {
         <div className="rg-split">
           <EditionList
             editions={editions}
+            outstanding={rg?.outstanding ?? []}
             editionDesires={editionDesires}
             anyEditionOn={anyEditionOn}
             derivedWant={derivedWant}
@@ -603,8 +615,11 @@ function EditionList({
   onChooseAny,
   onWantEdition,
   onDrop,
+  outstanding,
 }: {
   editions: Edition[];
+  /** The album's shortfalls, to say on each wanted edition what of it is not on disk. */
+  outstanding: Shortfall[];
   editionDesires: CollectionDesire[];
   anyEditionOn: boolean;
   derivedWant: boolean;
@@ -762,6 +777,11 @@ function EditionList({
                 {desire && (
                   <div className="mono" style={{ fontSize: 11, marginTop: 2, color: "var(--accent-text)" }}>
                     {tracks > 0 ? `${tracks} tracks wanted` : "whole edition wanted"}
+                  </div>
+                )}
+                {desire && (
+                  <div style={{ marginTop: 3 }}>
+                    <ShortfallBadge outstanding={outstanding.filter((o) => o.release_mb_id === r.id)} />
                   </div>
                 )}
               </button>

@@ -283,6 +283,7 @@ func (a *API) Register(rg *gin.RouterGroup) {
 
 		// Collection (present vs wanted)
 		protected.GET("/artists", a.listArtists)
+		protected.GET("/wanted", a.listWanted)
 		protected.GET("/artists/:mbid", a.getArtist)
 		protected.DELETE("/artists/:mbid", a.removeArtist)
 		protected.POST("/artists/:mbid/monitor", a.setArtistMonitored)

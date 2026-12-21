@@ -892,7 +892,12 @@ export interface CollectionArtist {
   owned_count?: number;
   complete_count?: number;
   partial_count?: number;
+  /** Albums with a want that has nothing on disk (an album, an edition, songs). */
   missing_count?: number;
+  /** Albums with a want partly on disk: a wanted edition short of tracks, or some songs. */
+  partial_wanted_count?: number;
+  /** Wanted albums with nothing on disk: what a coverage meter adds to the owned ones. */
+  unowned_wanted_count?: number;
   mismatch_count?: number;
   /** Wanted albums held below their quality profile's cutoff. */
   upgrade_count?: number;
@@ -989,6 +994,44 @@ export interface CollectionReleaseGroup {
   quality?: AlbumQuality;
   /** Wanted, owned, and held below a cutoff the profile wants upgraded to. */
   upgrade_wanted: boolean;
+  /** Each want not fully on disk, worst first. */
+  outstanding?: Shortfall[];
+  /** The worst of them: "missing", "partial", or "" when every want is on disk. */
+  shortfall?: "" | "missing" | "partial";
+}
+
+/** One want not fully on disk, with its album and artist: a row of GET /wanted. */
+export interface WantedRow extends Shortfall {
+  artist_mb_id: string;
+  artist_name: string;
+  release_group_mb_id: string;
+  title: string;
+  primary_type: string;
+  secondary_types: string;
+  first_release_date: string;
+  /** The edition an edition or songs want names, from what is stored. */
+  edition?: {
+    title: string;
+    country: string;
+    date: string;
+    format: string;
+    disambiguation: string;
+    total_tracks: number;
+  };
+}
+
+/** One want and what it still lacks (collection.Shortfall). */
+export interface Shortfall {
+  kind: "album" | "edition" | "songs";
+  release_mb_id: string;
+  state: "missing" | "partial";
+  owned_tracks: number;
+  /** 0 when not known. For songs: the songs asked for. */
+  total_tracks: number;
+  wanted_songs: number;
+  missing_recordings: string[];
+  source: "explicit" | "auto" | "manager";
+  wanted_since?: string;
 }
 
 /** A rung on the quality ladder. The strings are stored, so they never change. */

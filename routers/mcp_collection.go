@@ -27,7 +27,7 @@ type mcpArtistRow struct {
 	Owned     int    `json:"owned" jsonschema:"albums with files on disk"`
 	Complete  int    `json:"complete" jsonschema:"owned albums with every track"`
 	Partial   int    `json:"partial" jsonschema:"owned albums missing tracks"`
-	Missing   int    `json:"missing" jsonschema:"albums known but not owned (wanted or not)"`
+	Missing   int    `json:"missing" jsonschema:"albums with a want that has nothing on disk: a wanted album not owned, a wanted edition not held, or wanted songs none of which are on disk"`
 	Mismatch  int    `json:"mismatch" jsonschema:"albums where disk and the manager's catalog disagree"`
 	Picked    int    `json:"picked" jsonschema:"albums explicitly asked for"`
 	Upgrade   int    `json:"upgrade" jsonschema:"wanted albums held below their quality profile's cutoff"`
@@ -49,25 +49,45 @@ type mcpArtistList struct {
 }
 
 type mcpAlbumRow struct {
-	MBID             string   `json:"mbid" jsonschema:"release-group MBID; pass to get_album"`
-	Title            string   `json:"title"`
-	PrimaryType      string   `json:"primary_type,omitempty"`
-	SecondaryTypes   string   `json:"secondary_types,omitempty"`
-	FirstReleaseDate string   `json:"first_release_date,omitempty"`
-	Owned            bool     `json:"owned"`
-	OwnedTracks      int      `json:"owned_tracks,omitempty"`
-	TotalTracks      int      `json:"total_tracks,omitempty" jsonschema:"track count of the best-owned edition"`
-	Complete         bool     `json:"complete"`
-	OwnedEditions    int      `json:"owned_editions,omitempty"`
-	Discrepancy      string   `json:"discrepancy,omitempty" jsonschema:"how disk and the manager's catalog disagree; empty when they agree"`
-	Wanted           bool     `json:"wanted"`
-	WantedSource     string   `json:"wanted_source,omitempty" jsonschema:"explicit, auto or manager"`
-	WantedEditions   int      `json:"wanted_editions,omitempty" jsonschema:"specific editions asked for; 0 with wanted means any edition"`
-	WantedTracks     int      `json:"wanted_tracks,omitempty" jsonschema:"specific songs asked for; 0 means the whole album"`
-	Libraries        []string `json:"libraries,omitempty" jsonschema:"names of the libraries holding files of this album"`
-	Quality          string   `json:"quality,omitempty" jsonschema:"the lowest quality on the album's best edition, e.g. MP3-320, when a quality profile applies"`
-	QualityCutoff    string   `json:"quality_cutoff,omitempty" jsonschema:"the quality the profile is satisfied by, e.g. FLAC"`
-	UpgradeWanted    bool     `json:"upgrade_wanted,omitempty" jsonschema:"wanted and held below the quality profile's cutoff"`
+	MBID             string            `json:"mbid" jsonschema:"release-group MBID; pass to get_album"`
+	Title            string            `json:"title"`
+	PrimaryType      string            `json:"primary_type,omitempty"`
+	SecondaryTypes   string            `json:"secondary_types,omitempty"`
+	FirstReleaseDate string            `json:"first_release_date,omitempty"`
+	Owned            bool              `json:"owned"`
+	OwnedTracks      int               `json:"owned_tracks,omitempty"`
+	TotalTracks      int               `json:"total_tracks,omitempty" jsonschema:"track count of the best-owned edition"`
+	Complete         bool              `json:"complete"`
+	OwnedEditions    int               `json:"owned_editions,omitempty"`
+	Discrepancy      string            `json:"discrepancy,omitempty" jsonschema:"how disk and the manager's catalog disagree; empty when they agree"`
+	Wanted           bool              `json:"wanted"`
+	WantedSource     string            `json:"wanted_source,omitempty" jsonschema:"explicit, auto or manager"`
+	WantedEditions   int               `json:"wanted_editions,omitempty" jsonschema:"specific editions asked for; 0 with wanted means any edition"`
+	WantedTracks     int               `json:"wanted_tracks,omitempty" jsonschema:"specific songs asked for; 0 means the whole album"`
+	Libraries        []string          `json:"libraries,omitempty" jsonschema:"names of the libraries holding files of this album"`
+	Quality          string            `json:"quality,omitempty" jsonschema:"the lowest quality on the album's best edition, e.g. MP3-320, when a quality profile applies"`
+	QualityCutoff    string            `json:"quality_cutoff,omitempty" jsonschema:"the quality the profile is satisfied by, e.g. FLAC"`
+	UpgradeWanted    bool              `json:"upgrade_wanted,omitempty" jsonschema:"wanted and held below the quality profile's cutoff"`
+	Shortfall        string            `json:"shortfall,omitempty" jsonschema:"what the album's wants still lack, worst first: missing (a want with nothing on disk, e.g. a wanted edition not held while another is), partial (part of it on disk); empty when every want is on disk"`
+	Outstanding      []mcpShortfallRow `json:"outstanding,omitempty" jsonschema:"each want not fully on disk"`
+}
+
+type mcpShortfallRow struct {
+	Kind              string   `json:"kind" jsonschema:"album (any edition), edition (one edition, whole) or songs (particular tracks)"`
+	State             string   `json:"state" jsonschema:"missing or partial"`
+	EditionMBID       string   `json:"edition_mbid,omitempty" jsonschema:"the edition an edition or songs want names"`
+	OwnedTracks       int      `json:"owned_tracks"`
+	TotalTracks       int      `json:"total_tracks,omitempty" jsonschema:"tracks of what is wanted; for songs, the songs asked for; 0 when not known"`
+	MissingRecordings []string `json:"missing_recordings,omitempty" jsonschema:"recording MBIDs of wanted songs not on disk"`
+}
+
+func newMCPShortfalls(in []collection.Shortfall) []mcpShortfallRow {
+	out := make([]mcpShortfallRow, 0, len(in))
+	for _, s := range in {
+		out = append(out, mcpShortfallRow{Kind: s.Kind, State: s.State, EditionMBID: s.ReleaseMBID,
+			OwnedTracks: s.OwnedTracks, TotalTracks: s.TotalTracks, MissingRecordings: s.MissingRecordings})
+	}
+	return out
 }
 
 // libraryNamesOf is the names of the libraries in a copy list, in its order.
@@ -95,6 +115,7 @@ func newMCPAlbumRow(v releaseGroupView) mcpAlbumRow {
 		WantedEditions: len(v.DesiredReleases), WantedTracks: len(v.DesiredRecordings),
 		Libraries: libraryNamesOf(v.Libraries),
 		Quality:   qualityName(v.Quality), QualityCutoff: qualityCutoffName(v.Quality), UpgradeWanted: v.UpgradeWanted,
+		Shortfall: v.Shortfall, Outstanding: newMCPShortfalls(v.Outstanding),
 	}
 }
 
@@ -194,7 +215,7 @@ func newMCPLinks(links []collection.ExternalLink) []mcpLink {
 
 type mcpListMissingInput struct {
 	ArtistMBID        string `json:"artist_mbid,omitempty" jsonschema:"only this artist"`
-	IncludeIncomplete bool   `json:"include_incomplete,omitempty" jsonschema:"also list wanted albums that are owned but missing tracks"`
+	IncludeIncomplete bool   `json:"include_incomplete,omitempty" jsonschema:"also list wants that are partly on disk: a wanted album or edition short of tracks, or some of the songs asked for"`
 	mcpPaging
 }
 
@@ -284,8 +305,10 @@ func (a *API) addMCPCollectionTools(server *mcp.Server) {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "list_missing",
-		Description: "Wanted albums that are not owned, across the whole collection or one artist — \"what am I " +
-			"missing?\". include_incomplete adds wanted albums owned with tracks missing.",
+		Description: "Wanted albums with a want that has nothing on disk, across the whole collection or one artist — " +
+			"\"what am I missing?\". That includes a wanted edition of an album held in another edition, and wanted " +
+			"songs none of which are on disk. include_incomplete adds wants that are partly on disk. Each row's " +
+			"outstanding says what each want lacks.",
 		Annotations: readOnlyTool("List missing albums", false),
 	}, a.mcpListMissing)
 
@@ -453,6 +476,8 @@ func (a *API) missingAlbums(onlyArtist string, includeIncomplete bool) ([]mcpMis
 	}
 	catalogued := catalogChecked(artists)
 	byGroup := desiresByGroup(desires)
+	scope := viewScope{}
+	scope.loadShortfalls(a.DB, nil, songGroups(desires))
 
 	out := []mcpMissingRow{}
 	for _, rg := range groups {
@@ -461,8 +486,9 @@ func (a *API) missingAlbums(onlyArtist string, includeIncomplete bool) ([]mcpMis
 			if !ok || (onlyArtist != "" && artistMBID != onlyArtist) {
 				continue
 			}
-			view := newReleaseGroupView(rg, catalogued[artistMBID], artist, byGroup[rg.MBID])
-			if !view.Wanted || (view.Owned && (view.Complete || !includeIncomplete)) {
+			scope.editable = collection.IdentityEditable(artist)
+			view := newReleaseGroupViewIn(rg, catalogued[artistMBID], artist, byGroup[rg.MBID], scope)
+			if view.Shortfall == "" || (view.Shortfall == collection.ShortfallPartial && !includeIncomplete) {
 				continue
 			}
 			out = append(out, mcpMissingRow{

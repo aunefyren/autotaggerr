@@ -9,6 +9,7 @@ import (
 	"github.com/aunefyren/autotaggerr/logger"
 	"github.com/aunefyren/autotaggerr/models"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // viewScope is the library an artist's pages are read in. Authority is per library
@@ -41,6 +42,11 @@ type viewScope struct {
 	// quality judges the albums' copies against their quality profiles; nil leaves
 	// every row unjudged (no quality, never an upgrade).
 	quality *collection.QualityIndex
+	// held is what the view holds of each edition, per album, and recordings the
+	// songs on disk per album: what Outstanding reads. Nil held means not loaded,
+	// and the view falls back to judging the album as a whole (albumShortfalls).
+	held       map[string]map[string]collection.EditionHolding
+	recordings map[string]map[string]bool
 }
 
 func (s viewScope) overview() bool { return s.library == uuid.Nil }
@@ -186,4 +192,63 @@ func (a *API) artistViewFor(artist models.CollectionArtist) artistView {
 	}
 	scope, _ := a.resolveScope(idx, artist, nil, nil)
 	return artistViewIn(artist, scope).withManagedReason(reason)
+}
+
+// outstanding is collection.Outstanding for one album in this view. Without the
+// edition holdings loaded (a caller that never needed them, or a failed load) it
+// judges the album as a whole from the row's own summary, so a want of an album
+// with nothing on disk still reads as missing.
+func (s viewScope) outstanding(rg models.CollectionReleaseGroup, desires []models.CollectionDesire, source string) []collection.Shortfall {
+	in := collection.OutstandingInput{
+		Wanted:        source != "",
+		DerivedSource: source,
+		Desires:       desires,
+		Recordings:    s.recordings[rg.MBID],
+		AlbumTracks:   rg.TotalTracks,
+	}
+	if s.held != nil && (len(s.held[rg.MBID]) > 0 || !rg.Owned) {
+		in.Held = s.held[rg.MBID]
+		return collection.Outstanding(in)
+	}
+	// Owned by the album's own summary with no edition rows behind it (a summary
+	// written before editions were recorded, or a view that holds no edition list):
+	// the summary is the better witness, and an owned album must not read as missing.
+	// The best-held edition is all the row knows; reading it as the album's one
+	// edition answers album wants exactly. Which edition it is is unknown, so the
+	// wants are judged as one album want.
+	in.Desires = nil
+	if rg.Owned {
+		in.Held = map[string]collection.EditionHolding{"": {OwnedTracks: rg.OwnedTracks, TotalTracks: rg.TotalTracks}}
+	}
+	return collection.Outstanding(in)
+}
+
+// loadShortfalls fills what outstanding reads: the editions held of the albums named
+// (nil: every album) and the songs on disk of songGroups, the albums whose songs are
+// asked about. Best effort: a failed load leaves the scope judging albums as a whole.
+func (s *viewScope) loadShortfalls(db *gorm.DB, rgMBIDs, songGroups []string) {
+	held, err := collection.HeldEditions(db, s.library, rgMBIDs)
+	if err != nil {
+		logger.Log.Warnf("failed to load held editions: %s", err.Error())
+		return
+	}
+	recordings, err := collection.OwnedRecordings(db, s.library, songGroups)
+	if err != nil {
+		logger.Log.Warnf("failed to load the songs on disk: %s", err.Error())
+		return
+	}
+	s.held, s.recordings = held, recordings
+}
+
+// songGroups lists the albums some want asks for particular songs of.
+func songGroups(desires []models.CollectionDesire) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, d := range desires {
+		if len(d.RecordingMBIDs) > 0 && !seen[d.ReleaseGroupMBID] {
+			seen[d.ReleaseGroupMBID] = true
+			out = append(out, d.ReleaseGroupMBID)
+		}
+	}
+	return out
 }

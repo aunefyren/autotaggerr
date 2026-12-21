@@ -1,3 +1,4 @@
+import { ShortfallBadge } from "../components/ShortfallBadge";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, errMsg } from "../api";
@@ -196,7 +197,7 @@ const SORT: Record<string, (g: CollectionReleaseGroup) => string | number> = {
   tracks: (g) => (g.total_tracks > 0 ? g.owned_tracks / g.total_tracks : -1),
 };
 
-type Filter = "all" | "disk" | "partial" | "wanted" | "missing" | "unwanted" | "upgrade" | "mismatch";
+type Filter = "all" | "disk" | "partial" | "wanted" | "missing" | "incomplete" | "unwanted" | "upgrade" | "mismatch";
 
 export default function Artist() {
   const { mbid = "" } = useParams();
@@ -482,7 +483,10 @@ export default function Artist() {
     disk: scoped.filter((g) => g.owned).length,
     partial: scoped.filter((g) => g.owned && !g.complete).length,
     wanted: scoped.filter((g) => g.wanted).length,
-    missing: scoped.filter((g) => g.wanted && !g.owned).length,
+    // Missing is about the wants, not the album: a wanted edition of an album held in
+    // another edition is missing (the server's shortfall, one rule everywhere).
+    missing: scoped.filter((g) => g.shortfall === "missing").length,
+    incomplete: scoped.filter((g) => g.shortfall === "partial").length,
     unwanted: scoped.filter((g) => g.owned && !g.wanted).length,
     upgrade: scoped.filter((g) => g.upgrade_wanted).length,
     mismatch: scoped.filter((g) => g.discrepancy !== "").length,
@@ -494,7 +498,8 @@ export default function Artist() {
       case "disk": return g.owned;
       case "partial": return g.owned && !g.complete;
       case "wanted": return g.wanted;
-      case "missing": return g.wanted && !g.owned;
+      case "missing": return g.shortfall === "missing";
+      case "incomplete": return g.shortfall === "partial";
       case "unwanted": return g.owned && !g.wanted;
       case "upgrade": return g.upgrade_wanted;
       case "mismatch": return g.discrepancy !== "";
@@ -974,8 +979,11 @@ export default function Artist() {
           title="Albums you asked for, whether or not you have them"
           onClick={() => setFilter(filter === "wanted" ? "all" : "wanted")} />
         <FilterChip on={filter === "missing"} count={chipCounts.missing} label="Missing"
-          title="Wanted, and nothing on disk yet"
+          title="A want with nothing on disk: a wanted album, a wanted edition you do not hold, or wanted songs"
           onClick={() => setFilter(filter === "missing" ? "all" : "missing")} />
+        <FilterChip on={filter === "incomplete"} count={chipCounts.incomplete} label="Incomplete" tone="warn"
+          title="A want partly on disk: a wanted album or edition short of tracks, or some of the songs you asked for"
+          onClick={() => setFilter(filter === "incomplete" ? "all" : "incomplete")} />
         <FilterChip on={filter === "unwanted"} count={chipCounts.unwanted} label="Unwanted"
           title="On disk, but not wanted — nothing will upgrade or complete these"
           onClick={() => setFilter(filter === "unwanted" ? "all" : "unwanted")} />
@@ -1384,6 +1392,7 @@ function ReleaseGroupRow({
         ) : (
           <span className="dim">—</span>
         )}
+        <ShortfallBadge outstanding={g.outstanding} />
       </td>
       <td>
         <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>

@@ -94,6 +94,13 @@ type artistSummary struct {
 	CompleteCount int `json:"complete_count"`
 	PartialCount  int `json:"partial_count"`
 	MissingCount  int `json:"missing_count"`
+	// PartialWantedCount is how many albums have a want that is partly on disk: a
+	// wanted edition short of tracks, or some of the songs asked for.
+	PartialWantedCount int `json:"partial_wanted_count"`
+	// UnownedWantedCount is how many wanted albums have nothing on disk at all: the
+	// albums a coverage meter adds to what is owned. Missing counts wants, so an
+	// owned album with a wanted second edition is in it and must not be here.
+	UnownedWantedCount int `json:"unowned_wanted_count"`
 	// MismatchCount is albums where the disk view and the manager's catalog view
 	// disagree — worth a look, but not an error on either side.
 	MismatchCount int `json:"mismatch_count"`
@@ -152,6 +159,12 @@ type releaseGroupView struct {
 	// UpgradeWanted: wanted, owned, and held below a cutoff the profile wants
 	// upgraded to — the album's "Upgrade" state, beside Missing.
 	UpgradeWanted bool `json:"upgrade_wanted"`
+	// Outstanding is what the album's wants still lack, one entry per unfulfilled
+	// want (collection.Outstanding), and Shortfall the worst of them in one word:
+	// "missing", "partial" or "". Missing is about the wants, not the album: owning
+	// one edition of an album does nothing for a want of another.
+	Outstanding []collection.Shortfall `json:"outstanding"`
+	Shortfall   string                 `json:"shortfall"`
 	// Tracked: the album is part of what the user has or manages — owned in this
 	// view, held in any library, or wanted for any reason. The artist page lists
 	// these first and the rest of the MusicBrainz discography under *More from
@@ -369,8 +382,11 @@ func newReleaseGroupViewIn(
 			albumQuality = &verdict
 		}
 	}
+	outstanding := scope.outstanding(rg, desires, source)
 	return releaseGroupView{
 		CollectionReleaseGroup: rg,
+		Outstanding:            outstanding,
+		Shortfall:              collection.WorstShortfall(outstanding),
 		Quality:                albumQuality,
 		UpgradeWanted:          source != "" && rg.Owned && albumQuality != nil && albumQuality.NeedsUpgrade(),
 		Complete:               rg.Complete(),
@@ -437,7 +453,15 @@ type artistListCache struct {
 	// lists is one list per view: uuid.Nil is every library, any other key the list
 	// read in that library. One fingerprint covers them all, since every view is
 	// computed from the same tables.
-	lists map[uuid.UUID][]artistSummary
+	lists map[uuid.UUID]collectionListing
+}
+
+// collectionListing is what one pass over the collection yields for one view: the
+// artist list and the wants still outstanding. Computed together, so the Wanted list
+// and the artists' missing counts cannot disagree.
+type collectionListing struct {
+	artists []artistSummary
+	wanted  []wantedRow
 }
 
 // collectionFingerprint names the state of the tables the collection list is
@@ -453,6 +477,8 @@ func collectionFingerprint(db *gorm.DB) (string, error) {
 	var parts []string
 	for _, model := range []any{&models.CollectionArtist{}, &models.CollectionReleaseGroup{},
 		&models.CollectionDesire{}, &models.CollectionReleaseGroupArtist{}, &models.CollectionReleaseCopy{},
+		// Each edition's holdings, which decide what an edition want still lacks.
+		&models.CollectionRelease{},
 		// Libraries too: a library's name, manager and enabled flag decide which views
 		// exist and who has authority in them, without any collection row changing.
 		&models.Library{},
@@ -545,6 +571,12 @@ func filterArtistScope(list []artistSummary, scope string) []artistSummary {
 // tool: served from the memo while collectionFingerprint says nothing changed,
 // computed afresh otherwise. Its errors are safe to show a client.
 func (a *API) artistList(library *uuid.UUID) ([]artistSummary, error) {
+	listing, err := a.collectionListing(library)
+	return listing.artists, err
+}
+
+// collectionListing is artistList's memo, read whole: the artists and the wanted rows.
+func (a *API) collectionListing(library *uuid.UUID) (collectionListing, error) {
 	view := uuid.Nil
 	if library != nil {
 		view = *library
@@ -552,9 +584,9 @@ func (a *API) artistList(library *uuid.UUID) ([]artistSummary, error) {
 	fingerprint, err := collectionFingerprint(a.DB)
 	if err == nil {
 		a.artists.mu.Lock()
-		if list, ok := a.artists.lists[view]; ok && a.artists.fingerprint == fingerprint {
+		if listing, ok := a.artists.lists[view]; ok && a.artists.fingerprint == fingerprint {
 			a.artists.mu.Unlock()
-			return list, nil
+			return listing, nil
 		}
 		a.artists.mu.Unlock()
 	} else {
@@ -563,12 +595,12 @@ func (a *API) artistList(library *uuid.UUID) ([]artistSummary, error) {
 
 	out, err := a.computeArtistList(view)
 	if err != nil {
-		return nil, err
+		return collectionListing{}, err
 	}
 	if fingerprint != "" {
 		a.artists.mu.Lock()
 		if a.artists.fingerprint != fingerprint || a.artists.lists == nil {
-			a.artists.fingerprint, a.artists.lists = fingerprint, map[uuid.UUID][]artistSummary{}
+			a.artists.fingerprint, a.artists.lists = fingerprint, map[uuid.UUID]collectionListing{}
 		}
 		a.artists.lists[view] = out
 		a.artists.mu.Unlock()
@@ -579,11 +611,11 @@ func (a *API) artistList(library *uuid.UUID) ([]artistSummary, error) {
 // computeArtistList is the uncached body of artistList. The store's own error is
 // logged here and replaced by one naming what could not be read, which is what the
 // caller shows.
-func (a *API) computeArtistList(library uuid.UUID) ([]artistSummary, error) {
+func (a *API) computeArtistList(library uuid.UUID) (collectionListing, error) {
 	var artists []models.CollectionArtist
 	if err := a.DB.Order("name").Find(&artists).Error; err != nil {
 		logger.Log.Errorf("failed to list artists: %s", err.Error())
-		return nil, failWith(http.StatusInternalServerError, "failed to list artists")
+		return collectionListing{}, failWith(http.StatusInternalServerError, "failed to list artists")
 	}
 	artistByID := make(map[string]models.CollectionArtist, len(artists))
 	for _, ar := range artists {
@@ -600,15 +632,15 @@ func (a *API) computeArtistList(library uuid.UUID) ([]artistSummary, error) {
 	var holdings map[string]collection.Holding
 	if inLibrary {
 		if idxErr != nil {
-			return nil, failWith(http.StatusInternalServerError, "failed to load the libraries")
+			return collectionListing{}, failWith(http.StatusInternalServerError, "failed to load the libraries")
 		}
 		if !idx.Exists(library) {
-			return nil, failWith(http.StatusNotFound, "library not found")
+			return collectionListing{}, failWith(http.StatusNotFound, "library not found")
 		}
 		var err error
 		if holdings, err = collection.AllLibraryHoldings(a.DB, library); err != nil {
 			logger.Log.Errorf("failed to read what library %s holds: %s", library, err.Error())
-			return nil, failWith(http.StatusInternalServerError, "failed to read what the library holds")
+			return collectionListing{}, failWith(http.StatusInternalServerError, "failed to read what the library holds")
 		}
 	}
 
@@ -618,13 +650,13 @@ func (a *API) computeArtistList(library uuid.UUID) ([]artistSummary, error) {
 	// (wanted && !owned) — not every stored row without files. Stored rows outlive the
 	// want that brought them: a detached Lidarr artist keeps its whole mirrored
 	// catalogue, and counting those made one picked album read as 29 missing.
-	type agg struct{ owned, complete, missing, mismatch, upgrade int }
+	type agg struct{ owned, complete, missing, unownedWanted, partialWanted, mismatch, upgrade int }
 	byArtist := map[string]*agg{}
 
 	var groups []models.CollectionReleaseGroup
 	if err := a.DB.Find(&groups).Error; err != nil {
 		logger.Log.Errorf("failed to list release groups: %s", err.Error())
-		return nil, failWith(http.StatusInternalServerError, "failed to list release groups")
+		return collectionListing{}, failWith(http.StatusInternalServerError, "failed to list release groups")
 	}
 	picked := map[string]map[string]bool{}
 	var desires []models.CollectionDesire
@@ -682,6 +714,24 @@ func (a *API) computeArtistList(library uuid.UUID) ([]artistSummary, error) {
 		}
 	}
 
+	// What the wants still lack is read from per-edition holdings, loaded once for
+	// the whole list: owning one edition does nothing for a want of another.
+	shortfallScope := viewScope{library: library, quality: qualityIdx}
+	shortfallScope.loadShortfalls(a.DB, nil, songGroups(desires))
+	countShortfall := func(g *agg, view releaseGroupView) {
+		if view.Wanted && !view.Owned {
+			g.unownedWanted++
+		}
+		switch view.Shortfall {
+		case collection.ShortfallMissing:
+			g.missing++
+		case collection.ShortfallPartial:
+			g.partialWanted++
+		}
+	}
+
+	wanted := newWantedCollector()
+
 	catalogued := catalogChecked(artists)
 	for _, rg := range groups {
 		for _, artistMBID := range creditedArtists(rg, credits) {
@@ -703,16 +753,16 @@ func (a *API) computeArtistList(library uuid.UUID) ([]artistSummary, error) {
 				}
 				scope, ok := scopes[artistMBID]
 				if !ok {
-					scope = viewScope{library: library, authority: idx.Authority(ar, library), holdings: holdings, quality: qualityIdx}
+					scope = viewScope{library: library, authority: idx.Authority(ar, library), holdings: holdings, quality: qualityIdx,
+						held: shortfallScope.held, recordings: shortfallScope.recordings}
 					scopes[artistMBID] = scope
 				}
 				view := newReleaseGroupViewIn(rg, catalogued[artistMBID], ar, groupDesires[rg.MBID], scope)
 				if view.Owned {
 					g.owned++
 				}
-				if view.Wanted && !view.Owned {
-					g.missing++
-				}
+				countShortfall(g, view)
+				wanted.add(rg, ar, view)
 				if view.Complete {
 					g.complete++
 				}
@@ -727,13 +777,13 @@ func (a *API) computeArtistList(library uuid.UUID) ([]artistSummary, error) {
 			// Wanted needs the view in the overview too; an album credited to an artist
 			// the collection does not list has nothing deciding its wants.
 			if ar, known := artistByID[artistMBID]; known {
-				view := newReleaseGroupViewIn(rg, catalogued[artistMBID], ar, groupDesires[rg.MBID], viewScope{quality: qualityIdx})
+				view := newReleaseGroupViewIn(rg, catalogued[artistMBID], ar, groupDesires[rg.MBID],
+					viewScope{quality: qualityIdx, held: shortfallScope.held, recordings: shortfallScope.recordings})
 				if view.UpgradeWanted {
 					g.upgrade++
 				}
-				if view.Wanted && !rg.Owned {
-					g.missing++
-				}
+				countShortfall(g, view)
+				wanted.add(rg, ar, view)
 			}
 			if rg.Owned {
 				g.owned++
@@ -768,18 +818,20 @@ func (a *API) computeArtistList(library uuid.UUID) ([]artistSummary, error) {
 		}
 		view = view.withManagedReason(managed[ar.MBID])
 		out = append(out, artistSummary{
-			artistView:    view,
-			OwnedCount:    g.owned,
-			CompleteCount: g.complete,
-			PartialCount:  g.owned - g.complete,
-			MissingCount:  g.missing,
-			MismatchCount: g.mismatch,
-			UpgradeCount:  g.upgrade,
-			PickedCount:   len(picked[ar.MBID]),
-			LibraryIDs:    sortedLibraryIDs(artistLibraries[ar.MBID]),
+			artistView:         view,
+			OwnedCount:         g.owned,
+			CompleteCount:      g.complete,
+			PartialCount:       g.owned - g.complete,
+			MissingCount:       g.missing,
+			PartialWantedCount: g.partialWanted,
+			UnownedWantedCount: g.unownedWanted,
+			MismatchCount:      g.mismatch,
+			UpgradeCount:       g.upgrade,
+			PickedCount:        len(picked[ar.MBID]),
+			LibraryIDs:         sortedLibraryIDs(artistLibraries[ar.MBID]),
 		})
 	}
-	return out, nil
+	return collectionListing{artists: out, wanted: wanted.rows(a.DB)}, nil
 }
 
 // sortedLibraryIDs is a set of library IDs as a stable, never-nil list.
@@ -1987,6 +2039,9 @@ func (a *API) artistInLibrary(artist models.CollectionArtist, library *uuid.UUID
 	} else {
 		scope.quality = &q
 	}
+	// Recordings for every named album rather than only those with songs wants:
+	// the caller has not loaded the wants yet, and one artist's files are one query.
+	scope.loadShortfalls(a.DB, named, named)
 	if view.Libraries, err = idx.ArtistLibraries(a.DB, artist, rgMBIDs); err != nil {
 		logger.Log.Warnf("failed to list the libraries of %s: %s", artist.MBID, err.Error())
 	}

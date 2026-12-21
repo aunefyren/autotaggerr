@@ -802,8 +802,9 @@ every row would carry the same word. Then:
   the same call the artist page's library tab makes, so the two cannot disagree. The library's
   holdings are read once for the whole list (`collection.AllLibraryHoldings`), not per artist. An
   artist with files in both kinds of library carries two pills, **Lidarr** and **Native**.
-  Unfiltered, *missing* is judged the same way — an album counts when its view is wanted and not
-  owned, the artist page's chip rule — not as every stored row without files. Stored rows outlive
+  Unfiltered, *missing* is judged the same way — an album counts when one of its wants has
+  nothing on disk ([what a want still lacks](#what-a-want-still-lacks)), the artist page's chip
+  rule — not as every stored row without files. Stored rows outlive
   the want that brought them (a detached Lidarr artist keeps its whole mirrored catalogue), and
   counting those put an artist with one owned pick on the Missing filter with a number the artist
   page contradicted.
@@ -943,6 +944,49 @@ One track of a fifteen-track edition is case 4.
 
 The MCP side needs nothing new: `add_artist` and then `want_album` (which takes a release and
 recordings) is the same pair of writes.
+
+### What a want still lacks
+
+Missing is a fact about **wants**, not about albums. Owning Tarzan in English does nothing for a
+want of the Norwegian edition, and a few songs picked from an edition are each on disk or not. So
+every album view carries `outstanding`, one shortfall per want not fully on disk, and `shortfall`,
+the worst of them (`missing` > `partial` > `""`). The rule lives in one pure function,
+`collection.Outstanding`, which reads the album's in-scope wants, what the view holds of each
+edition (`collection.HeldEditions`) and the songs on disk (`collection.OwnedRecordings`). It is pure
+so that a future grabber searching for what is missing reads the same answer.
+
+| Want | Fulfilled by | Partial | Missing |
+|---|---|---|---|
+| Album (any edition) | any whole held edition | only incomplete copies, sized by the best | nothing held |
+| Edition | that edition, whole | that edition held short of tracks | that edition not held, whatever else is |
+| Songs | every song on disk, in **any** edition | some of them on disk | none on disk |
+
+- A want derived from a follow or from Lidarr's monitoring with no row behind it is an album want.
+- An album want next to edition wants for the same album is not listed: the editions narrow it, and
+  listing both would report one missing album twice. Songs wants do not narrow it.
+- A held edition whose track count is unknown counts as whole. A shortfall that cannot be sized
+  ("? of ? tracks") is not reported.
+- An album the summary row calls owned with no edition rows behind it is judged from the summary,
+  so an owned album never reads as missing because of how its editions were recorded.
+
+Read in one library, the holdings and songs are that library's.
+
+**Where it shows.** Each album row on the artist page carries a shortfall badge (style guide,
+*Shortfall badge*), and its chips split **Missing** (a want with nothing on disk) from
+**Incomplete** (a want partly on disk). The latter is not **Partial**, which is any owned album
+short of tracks, wanted or not. The album page names the edition in its badge and marks each wanted
+edition with what of it is not on disk. The collection list counts `missing_count` and
+`partial_wanted_count` from the same views.
+
+**The Wanted tab.** `/collection?tab=wanted` lists every shortfall across all artists, one row per
+want, from `GET /wanted` (`?library=<id>` reads it in one library). The rows are computed in the
+same pass as the artist list and kept in the same memo, so the tab and the artists' Missing counts
+cannot disagree. A collaboration is listed once, under the first credited artist with something
+outstanding. Editions are named from what is stored (the owned edition's row, the cached edition
+list, the cached release), never by asking MusicBrainz per row. Chips filter by Missing,
+Incomplete and Songs, and a select filters by why it is wanted (picked, followed, Lidarr). A songs
+row opens to list the missing titles, read from the edition's tracklist only when it is opened. The
+MCP `list_missing` tool reads the same shortfalls, and `include_incomplete` adds the partial ones.
 
 ### Manager-derived wants
 
@@ -1432,6 +1476,7 @@ repeated here because they are about *this* data model.
 
 | Endpoint | Purpose |
 |----------|---------|
+| `GET /wanted` | every want not fully on disk, one row per [shortfall](#what-a-want-still-lacks), with its album, artist and edition name; `?library=<id>` reads it in one library |
 | `GET /artists` | the collection list with owned/complete/partial/missing/mismatch counts and `managed`/`managed_reason` — [kept between writes](#the-collection-list-is-kept-between-writes); `?library=<id>` counts them in one library; `?scope=managed\|present` keeps [your artists or the others](#managed-and-present-only-artists) (default: every artist; anything else is a **400**) |
 | `GET /artists/:mbid` | artist detail: release-groups (with derived `complete`, `discrepancy`, `wanted*`) + desires |
 | `DELETE /artists/:mbid` | [remove an artist](#removing-an-artist) with nothing on disk, with their wants and the stored albums only they are credited on; returns `{name, picks, albums}`. **409** when files credit them (the next scan would bring them back — stop managing instead) or Lidarr governs or lists them; **404** for an unknown artist |

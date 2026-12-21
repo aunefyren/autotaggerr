@@ -1566,7 +1566,16 @@ func releaseTrackTotal(release models.MusicBrainzReleaseResponse, owned map[stri
 // "2×CD", "CD + DVD", "Digital Media". It is what distinguishes one edition from
 // another at a glance, alongside the year.
 func mediaSummary(release models.MusicBrainzReleaseResponse) string {
-	if len(release.Media) == 0 {
+	formats := make([]string, 0, len(release.Media))
+	for _, m := range release.Media {
+		formats = append(formats, m.Format)
+	}
+	return formatSummary(formats)
+}
+
+// formatSummary is mediaSummary over the media's formats, in order.
+func formatSummary(formats []string) string {
+	if len(formats) == 0 {
 		return ""
 	}
 	// Consecutive identical formats collapse to a count; a mixed set is listed.
@@ -1586,10 +1595,10 @@ func mediaSummary(release models.MusicBrainzReleaseResponse) string {
 		}
 		parts = append(parts, name)
 	}
-	for _, m := range release.Media {
-		if m.Format != current {
+	for _, format := range formats {
+		if format != current {
 			flush()
-			current, count = m.Format, 0
+			current, count = format, 0
 		}
 		count++
 	}

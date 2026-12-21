@@ -16,6 +16,7 @@ import { ScanDialog } from "../components/ScanDialog";
 import { RefreshMetadataDialog } from "../components/RefreshMetadataDialog";
 import { FilterChip, Pager, SortHeader, TableToolbar, matches, useBrowse, usePaging, useSorted } from "../components/browse";
 import { LibrarySelect, useLibraries } from "../components/Libraries";
+import { WantedList } from "../components/WantedList";
 
 function ManagedBy({ managed_by }: { managed_by: string }) {
   if (managed_by === "lidarr") return <Pill kind="scan">Lidarr</Pill>;
@@ -285,7 +286,9 @@ export default function Collection() {
   // listed in Lidarr, or the album artist of something you own. *Other artists in
   // your files* is everyone else a file credits — a featured artist on someone else's
   // album — whom the collection keeps (they own files) without calling them yours.
-  const tab: "managed" | "other" = browse.flag("tab") === "other" ? "other" : "managed";
+  // A third tab lists the wants themselves rather than the artists they belong to.
+  const tabFlag = browse.flag("tab");
+  const tab: "managed" | "other" | "wanted" = tabFlag === "other" ? "other" : tabFlag === "wanted" ? "wanted" : "managed";
   const managedArtists = everyone.filter((ar) => ar.managed);
   const otherArtists = everyone.filter((ar) => !ar.managed);
   const artists = tab === "other" ? otherArtists : managedArtists;
@@ -515,7 +518,20 @@ export default function Collection() {
             >
               Other artists in your files{!first && <span className="dim mono"> {otherArtists.length}</span>}
             </button>
+            <button
+              type="button"
+              role="tab"
+              className="tab"
+              aria-selected={tab === "wanted"}
+              onClick={() => browse.setFlag("tab", "wanted")}
+              title="Every album, edition and song you want that is not fully on disk, across all artists"
+            >
+              Wanted
+            </button>
           </div>
+          {tab === "wanted" && (
+            <WantedList browse={browse} library={listLibrary} libraries={libraries.multi ? libraries.list : []} />
+          )}
           {tab === "other" && (
             <p className="muted" style={{ margin: 0, maxWidth: "70ch" }}>
               Credited on albums you own, but not one of your artists: nothing of theirs is wanted, and
@@ -526,6 +542,7 @@ export default function Collection() {
               loads narrows the list the moment it arrives, which is the other half of
               making the page usable before it is finished. The chip and the count are
               not: "Mismatched 0" and "0 of 0" are facts, and neither is known yet. */}
+          {tab !== "wanted" && (<>
           <TableToolbar
             browse={browse}
             placeholder="Filter artists"
@@ -542,7 +559,7 @@ export default function Collection() {
                 on={onlyMissing}
                 count={missingCount}
                 label="Missing"
-                title="Only artists with wanted albums that have nothing on disk yet"
+                title="Only artists with a want that has nothing on disk: an album, an edition or songs. The Wanted tab lists the wants themselves."
                 onClick={() => browse.setFlag("missing", onlyMissing ? null : "1")}
               />
             )}
@@ -622,7 +639,7 @@ export default function Collection() {
                     // Against the discography, when it has been read: an artist found in
                     // your files has only what you own stored, and 3 of 3 is not complete
                     // when they released eleven.
-                    const total = Math.max(ar.catalogue_count ?? 0, owned + (hasWanted(ar) ? ar.missing_count ?? 0 : 0));
+                    const total = Math.max(ar.catalogue_count ?? 0, owned + (hasWanted(ar) ? ar.unowned_wanted_count ?? 0 : 0));
                     const unread = !ar.catalogue_read_at;
                     return (
                       <tr key={ar.mb_id}>
@@ -723,6 +740,7 @@ export default function Collection() {
           )}
 
           <Pager paging={paging} unit="artists" />
+          </>)}
         </>
       )}
 

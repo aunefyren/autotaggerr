@@ -68,7 +68,7 @@ minutes per key, off the request path: authentication must not wait on a write l
 | `get_configuration` | libraries with their manager, data source and tagger profile; managers; data sources; tagger profiles. Never credentials | no |
 | `list_artists` | the collection with owned / complete / partial / missing / mismatch / picked counts and whether each is managed; your [managed](collection.md#managed-and-present-only-artists) artists by default (`scope`: `managed`, `present`, `all`); filter by name or `partial`, `mismatch`, `picked`, `monitored`, `unmonitored` | no |
 | `get_artist` | one artist and every album, and `following_in` — the native libraries following wants into: owned, complete, discrepancy, wanted and `wanted_source`, which libraries hold it, plus albums whose MBID no longer resolves. `library` (name or ID) reads one library; the answer lists the artist's libraries with who decides in each, and `edit_blocked` says why a want could not be written in this view. `links` is the artist's page in each Lidarr that holds them | no |
-| `list_missing` | wanted albums not owned, across the collection or one artist; `include_incomplete` adds owned albums with tracks missing | no |
+| `list_missing` | albums with a want that has nothing on disk (a wanted album, a wanted edition not held while another is, wanted songs none of which are on disk), across the collection or one artist, each with its `outstanding` wants; `include_incomplete` adds wants partly on disk ([what a want still lacks](collection.md#what-a-want-still-lacks)) | no |
 | `get_album` | one album's state and every edition, which are owned, how complete, in which libraries, and how many files (more than tracks means copies). `credits` lists every credited artist of a collaboration. `links` is the album in each Lidarr that holds it and, per library, in Plex (through app.plex.tv) — links for the person, not for the assistant to follow. `library` reads it in one library | cache-first; a cold Plex link asks Plex |
 | `get_release_tracks` | one edition's tracklist, with the file identified as each track | cache-first |
 | `list_files` | indexed files: filter by library, status, `transient`, path, an MBID (any kind), held pins | no |
@@ -80,8 +80,9 @@ minutes per key, off the request path: authentication must not wait on a write l
 | `list_duplicates` | the [Insights](insights.md#duplicates) Duplicates tab: groups by recording and level, with `counts` including hidden groups. `level`, `across_libraries`, `across_releases`, `compilations`, `library_id`; at most 200 groups (`matched` is the total) | no |
 | `preview_organise` | the [Organise](naming.md#organise) dry run for a library, artist or album: the proposed moves (first 100, with the total), conflicts, files in place, files that cannot be moved and why, and how many album files would follow. Moves nothing | cache-first |
 
-`list_missing` is the one query the REST API does not have. The UI answers it per artist, so an
-assistant would otherwise call `get_artist` once per artist to assemble it. It applies the artist
+`list_missing` answers what the Collection page's Wanted tab (`GET /wanted`) answers, shaped per
+album rather than per want, so an assistant does not call `get_artist` once per artist to assemble
+it. It applies the artist
 page's rules (`newReleaseGroupView`) to every album under each credited artist in the collection —
 a collaboration can be wanted by following one artist and not the other, exactly as on their two
 pages — and lists each album once, under the first artist that wants it.

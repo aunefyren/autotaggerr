@@ -295,6 +295,15 @@ func SearchMusicBrainzRecordings(query string) ([]models.MusicBrainzRecordingSea
 // to choose from without paging.
 const releaseBrowseLimit = 100
 
+// CachedReleaseGroupReleases is the edition list of a release-group as last fetched,
+// fresh or stale, without asking MusicBrainz: for naming an edition on a page that
+// lists many albums and must not make a request per row.
+func CachedReleaseGroupReleases(releaseGroupID string) ([]models.MusicBrainzReleaseSearchResult, bool) {
+	var editions []models.MusicBrainzReleaseSearchResult
+	ok := mbCacheGetStale(models.MBEntityEditions, strings.TrimSpace(releaseGroupID), &editions)
+	return editions, ok
+}
+
 // GetMusicBrainzReleaseGroupReleases lists every release (edition) of a
 // release-group. This is the catalog side of "I want *this* specific release" —
 // it browses MusicBrainz rather than reading what is owned on disk.
