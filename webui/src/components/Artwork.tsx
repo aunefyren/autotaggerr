@@ -51,7 +51,12 @@ export function ArtworkCapabilitiesProvider({ children }: { children: ReactNode 
 export function artworkUrl(entity: ArtworkEntity, mbid: string, size: number, kind?: string): string {
   const params = new URLSearchParams({ size: String(size) });
   if (kind) params.set("kind", kind);
-  return `/api/v1/artwork/${entity}/${mbid}?${params.toString()}`;
+  // The ".jpg" is for log-watchers, not the browser. CrowdSec's http-crawl-non_statics
+  // scenario counts requests for distinct extensionless paths, and a collection page
+  // asks for one image per row — bare-MBID URLs got users banned for scrolling. With an
+  // image extension these are classed as static assets. The browser renders by the
+  // response's Content-Type, so a PNG under this name still displays.
+  return `/api/v1/artwork/${entity}/${mbid}.jpg?${params.toString()}`;
 }
 
 /**
