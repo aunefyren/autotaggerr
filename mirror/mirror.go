@@ -329,9 +329,27 @@ func ArtistScope(db *gorm.DB, artistMBID string, force bool) (Scope, error) {
 	if err := db.Select("mb_id").Where("artist_mb_id = ?", artistMBID).Find(&releases).Error; err != nil {
 		return scope, err
 	}
+	seen := map[string]bool{}
 	for _, rel := range releases {
-		if rel.MBID != "" {
+		if rel.MBID != "" && !seen[rel.MBID] {
+			seen[rel.MBID] = true
 			scope.Releases = append(scope.Releases, rel.MBID)
+		}
+	}
+
+	// Wanted editions too, owned or not: a want pinned to an edition with no files
+	// has no edition row, and is otherwise never fetched — so its merge is never seen
+	// (see collection.AllMBIDs).
+	var wanted []string
+	if err := db.Model(&models.CollectionDesire{}).
+		Where("artist_mb_id = ? AND release_mb_id <> ''", artistMBID).
+		Distinct().Pluck("release_mb_id", &wanted).Error; err != nil {
+		return scope, err
+	}
+	for _, id := range wanted {
+		if !seen[id] {
+			seen[id] = true
+			scope.Releases = append(scope.Releases, id)
 		}
 	}
 	return scope, nil

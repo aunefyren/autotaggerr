@@ -425,6 +425,12 @@ func isOrphanArtist(db *gorm.DB, artistMBID string) (bool, error) {
 // rebuilt), and an edition can outlive the files that produced it (pruned on the next
 // rebuild, not before). Reading only the editions table is what made a collection-wide
 // refresh quietly skip releases that files on disk actually point at.
+//
+// Wanted editions are a third source, for the same reason: a want pinned to an
+// edition nobody owns has no file and no edition row, so nothing else fetches it —
+// and a release that is never fetched can never be seen to merge. Such a want sat on
+// a merged-away ID indefinitely, counted in the album's want but matching no row of
+// its edition list. See docs/mb-migration.md.
 func AllMBIDs(db *gorm.DB) (releases []string, artists []string, err error) {
 	if db == nil {
 		return nil, nil, nil
@@ -454,6 +460,14 @@ func AllMBIDs(db *gorm.DB) (releases []string, artists []string, err error) {
 		return nil, nil, err
 	}
 	add(fromEditions)
+
+	var fromDesires []string
+	if err := db.Model(&models.CollectionDesire{}).
+		Where("release_mb_id <> ''").
+		Distinct().Pluck("release_mb_id", &fromDesires).Error; err != nil {
+		return nil, nil, err
+	}
+	add(fromDesires)
 
 	// Filtered like the releases above: a blank MBID cannot identify anything, and
 	// letting one through means a refresh spends a rate-limited request to be told

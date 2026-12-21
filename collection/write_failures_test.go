@@ -153,12 +153,13 @@ func TestPruneOrphanArtistsFailures(t *testing.T) {
 	}
 }
 
-// TestAllMBIDsFailsOnEachSource: the metadata refresh covers files, editions and
-// artists; failing to read any one of them is an error, not a shorter list.
+// TestAllMBIDsFailsOnEachSource: the metadata refresh covers files, editions, wants
+// and artists; failing to read any one of them is an error, not a shorter list.
 func TestAllMBIDsFailsOnEachSource(t *testing.T) {
 	for name, model := range map[string]any{
 		"editions": &models.CollectionRelease{},
 		"artists":  &models.CollectionArtist{},
+		"desires":  &models.CollectionDesire{},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := testDB(t)

@@ -85,6 +85,14 @@ func TestArtistScopeCoversEditions(t *testing.T) {
 		t.Fatalf("seed release: %v", err)
 	}
 
+	// A wanted edition nobody owns has no release row; it is in scope all the same,
+	// or a merge of it is never seen. A want on an owned edition is not counted twice.
+	for _, rel := range []string{"rel-wanted", "rel-1"} {
+		if err := db.Create(&models.CollectionDesire{ArtistMBID: "a1", ReleaseGroupMBID: "rg-1", ReleaseMBID: rel}).Error; err != nil {
+			t.Fatalf("seed desire: %v", err)
+		}
+	}
+
 	scope, err := ArtistScope(db, "a1", false)
 	if err != nil {
 		t.Fatalf("ArtistScope: %v", err)
@@ -92,8 +100,8 @@ func TestArtistScopeCoversEditions(t *testing.T) {
 	if len(scope.Groups) != 1 {
 		t.Errorf("edition lists missing from the artist scope: %+v", scope.Groups)
 	}
-	if len(scope.Releases) != 1 {
-		t.Errorf("releases missing from the artist scope: %+v", scope.Releases)
+	if len(scope.Releases) != 2 {
+		t.Errorf("releases = %+v, want rel-1 and rel-wanted exactly once each", scope.Releases)
 	}
 }
 

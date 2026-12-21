@@ -89,6 +89,9 @@ the old ID, and failing its lookup to make a point about identity would break ta
 whose metadata is in hand. The old key is dropped when the migration is applied.
 
 **Detection is opportunistic by default.** Everything above rides fetches the app already makes.
+Wanted editions are part of the refresh's release set (`collection.AllMBIDs`, `mirror.ArtistScope`)
+for this reason: a want pinned to an edition with no files and no edition row was fetched by nothing,
+so its merge went unseen and the want sat on the dead ID, matching no row of the album's edition list.
 Since the drift sync re-reads every cached release on its 7–14 day TTL, full coverage of releases
 arrives within a fortnight at zero rate-limit cost.
 
@@ -259,6 +262,8 @@ Nothing is destroyed:
   album.
 - **Desires are never touched.** A release disappearing upstream is exactly the moment the user's
   stated want becomes the only surviving record of what they were after.
+  The release-group page shows such a want as its own ticked row (*Edition no longer listed by
+  MusicBrainz*), since it matches no edition in the list; unticking it drops it.
 
 A deleted *artist* orphans no file — files are keyed by release, and MusicBrainz re-credits releases
 rather than deleting them alongside the artist — so only the artist's own collection row goes.

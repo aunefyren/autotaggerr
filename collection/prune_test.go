@@ -285,13 +285,21 @@ func TestAllMBIDs(t *testing.T) {
 	if err := db.Create(&models.CollectionArtist{MBID: "art-1", Name: "A"}).Error; err != nil {
 		t.Fatalf("create artist: %v", err)
 	}
+	// A wanted edition with neither files nor an edition row is fetched by nothing
+	// else, so a merge of it would never be seen. One want repeats rel-1 (deduped);
+	// an any-edition want has no release and contributes nothing.
+	for _, rel := range []string{"rel-3", "rel-1", ""} {
+		if err := db.Create(&models.CollectionDesire{ArtistMBID: "art-1", ReleaseGroupMBID: "rg-1", ReleaseMBID: rel}).Error; err != nil {
+			t.Fatalf("create desire: %v", err)
+		}
+	}
 
 	releases, artists, err := AllMBIDs(db)
 	if err != nil {
 		t.Fatalf("AllMBIDs: %v", err)
 	}
-	if len(releases) != 2 {
-		t.Errorf("releases = %v, want rel-1 and rel-2 exactly once each", releases)
+	if len(releases) != 3 {
+		t.Errorf("releases = %v, want rel-1, rel-2 and rel-3 exactly once each", releases)
 	}
 	if len(artists) != 1 || artists[0] != "art-1" {
 		t.Errorf("artists = %v, want [art-1]", artists)

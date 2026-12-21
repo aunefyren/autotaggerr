@@ -170,7 +170,9 @@ export default function ReleaseGroup() {
   const selected = browse.flag("edition");
   const detailRelease =
     selected ||
-    editionDesires[0]?.release_mb_id ||
+    // A want whose edition is not in the list (see EditionList's orphans) has no
+    // tracklist to show, so it is passed over for one that does.
+    editionDesires.find((d) => editions.some((e) => e.id === d.release_mb_id))?.release_mb_id ||
     earliest(editions)?.id ||
     editions[0]?.id ||
     null;
@@ -646,6 +648,18 @@ function EditionList({
   );
   const shown = sortRows(filtered, EDITION_SORT[browse.sort] ?? EDITION_SORT.date, browse.dir);
 
+  // Wants on an edition MusicBrainz no longer lists under this album — merged into
+  // another, or deleted. They still count in the album's want and its shortfall, so
+  // each gets a row of its own: without one the header says "2 editions" above a
+  // list with one ticked, and the want cannot be unticked from here at all. A merge
+  // re-points the want on the next metadata refresh; a deletion is left for the user
+  // to drop (see docs/mb-migration.md). Not on disk and unnamed, they match neither
+  // the On disk chip nor a text filter.
+  const orphans =
+    ownedOnly || browse.query.trim()
+      ? []
+      : editionDesires.filter((d) => !editions.some((e) => e.id === d.release_mb_id));
+
   return (
     <div className="card" style={{ padding: 0, overflow: "hidden" }}>
       <div style={{ padding: "10px 12px" }}>
@@ -716,9 +730,32 @@ function EditionList({
       </label>
 
       <div style={{ maxHeight: 420, overflowY: "auto" }}>
-        {shown.length === 0 && (
+        {shown.length === 0 && orphans.length === 0 && (
           <div className="dim" style={{ fontSize: 11, padding: 12 }}>No edition matches this filter.</div>
         )}
+        {orphans.map((d) => (
+          <div key={d.release_mb_id} className="edition-row">
+            <input
+              type="checkbox"
+              checked
+              disabled={busy || locked}
+              aria-label={`Want the unlisted edition ${d.release_mb_id}`}
+              title={locked ? frozenReason : "Wanted. Untick to drop this edition."}
+              onChange={() => onDrop(d.release_mb_id)}
+            />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ color: "var(--text)", fontSize: 12 }}>Edition no longer listed by MusicBrainz</div>
+              <div className="dim mono" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis" }}>
+                {d.release_mb_id}
+              </div>
+              <div className="dim" style={{ fontSize: 11, marginTop: 2 }}>
+                Merged into another edition or deleted. A merge is followed on the next metadata refresh; untick to
+                drop it now.
+              </div>
+            </div>
+            <MBLink entity="release" mbid={d.release_mb_id} />
+          </div>
+        ))}
         {shown.map((r) => {
           const desire = editionDesires.find((d) => d.release_mb_id === r.id);
           const tracks = desire?.recording_mb_ids?.length ?? 0;
