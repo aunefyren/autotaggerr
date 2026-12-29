@@ -368,6 +368,35 @@ and its API read back:
   `DISCSUBTITLE` changed nothing in the API. They are written for Plex, Picard, Navidrome and the
   rest.
 
+## Presets and the mismatch warning
+
+The profile form has two buttons, **Plex** and **Navidrome**, that set the options that server cares
+about and list what changed. They only tick boxes in the open form: nothing is stored about which
+preset was used, and any setting can be changed afterwards. Options that are a matter of taste (the
+artist delimiter, the genre limit) or that concern no server (removing values, naming) are left alone.
+
+When a library's profile makes a linked, enabled server show something **wrong**, the library form
+and the profile form say what and which option fixes it. It is text only. The linked server never
+decides what is written. The warning covers fewer options than the preset: a remaster shown under
+the edition's year is a preference, one artist named `A; B` is not. A default profile gives no
+warning for Plex.
+
+Both come from one table, `webui/src/taggerPresets.ts`. A new tagger setting that a server cares
+about needs a row there.
+
+| Option | Plex | Navidrome |
+|---|---|---|
+| `mp3_multi_value_tags` | **off** | **on** |
+| `musicbrainz_release_type` | **off** | **on** |
+| `full_album_artist` | **off** | on |
+| `ignore_redundant_contributing_artists` | **off** | not set |
+| `artist_sort_lists` | not set | **on** |
+| `release_comment` | not set | on |
+| `single_record_label` | on | off |
+| `original_date_as_date` | on | on |
+
+**Bold** also warns.
+
 ## What Navidrome reads, measured
 
 Navidrome 0.66.0 was run in Docker against FLAC and MP3 files written by Autotaggerr, and its API

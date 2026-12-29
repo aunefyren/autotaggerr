@@ -1,8 +1,10 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, errMsg } from "../api";
 import { useDebounced, useFetch } from "../hooks";
-import { NamingField, NamingInfo, NamingPreview, NamingTemplates, TaggerProfile } from "../types";
+import { Library, MediaServer, MediaServerType, NamingField, NamingInfo, NamingPreview, NamingTemplates, TaggerProfile } from "../types";
 import { EmptyState, ErrorNote, Modal, Pill } from "../components/ui";
+import { ProfileMismatch } from "../components/ProfileMismatch";
+import { SERVER_LABEL, SettingAdvice, presetFor } from "../taggerPresets";
 import { useToast } from "../toast";
 
 export default function TaggerProfiles() {
@@ -72,6 +74,45 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
   );
 }
 
+/**
+ * Fills in the settings a media server cares about and says which ones changed. It is a
+ * way of ticking boxes, not a mode: nothing remembers which preset was used, and every
+ * setting can be changed afterwards.
+ */
+function Presets({ profile, onApply }: { profile: TaggerProfile; onApply: (patch: Partial<TaggerProfile>) => void }) {
+  const [applied, setApplied] = useState<{ type: MediaServerType; changes: SettingAdvice[] } | null>(null);
+  const apply = (type: MediaServerType) => {
+    const { patch, changes } = presetFor(type, profile);
+    onApply(patch);
+    setApplied({ type, changes });
+  };
+  return (
+    <div className="field">
+      <span className="flabel">Fill in for a media server</span>
+      <div className="row" style={{ gap: 8 }}>
+        {(Object.keys(SERVER_LABEL) as MediaServerType[]).map((type) => (
+          <button key={type} type="button" className="btn btn-secondary btn-sm" onClick={() => apply(type)}>{SERVER_LABEL[type]}</button>
+        ))}
+      </div>
+      <div className="muted" style={{ fontSize: 12 }} aria-live="polite">
+        {!applied ? (
+          "Sets the options below that the server cares about and leaves the rest. You can change any of them afterwards."
+        ) : applied.changes.length === 0 ? (
+          `Already set for ${SERVER_LABEL[applied.type]}; nothing changed.`
+        ) : (
+          <>
+            Changed for {SERVER_LABEL[applied.type]}, not saved yet:
+            <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
+              {applied.changes.map((c) => <li key={c.label}>{c.label}: <strong>{c.on ? "on" : "off"}</strong></li>)}
+            </ul>
+            Once saved, the next Process rewrites every file whose tags differ.
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function hasCustomNaming(p: TaggerProfile) {
   return !!(
     p.naming_artist_folder ||
@@ -88,6 +129,14 @@ function EditProfile({ profile, onClose, onSaved }: { profile: TaggerProfile; on
   const [p, setP] = useState<TaggerProfile>(profile);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<TaggerProfile>) => setP((cur) => ({ ...cur, ...patch }));
+  // The servers of the libraries using this profile, for the warning. Both are extras:
+  // if either cannot be read, the form works without it.
+  const libraries = useFetch<Library[]>(() => api.get("/libraries"));
+  const servers = useFetch<MediaServer[]>(() => api.get("/media-servers"));
+  const linkedIds = new Set(
+    (libraries.data ?? []).filter((l) => l.tagger_profile_id === profile.id).flatMap((l) => (l.media_servers ?? []).map((m) => m.media_server_id)),
+  );
+  const linked = (servers.data ?? []).filter((s) => linkedIds.has(s.id));
   const naming = useFetch<NamingInfo>(() => api.get("/naming"));
   // The templates as edited. Null until the defaults arrive, because an empty stored
   // template *means* its default, and the editor has to open on what it means.
@@ -163,6 +212,8 @@ function EditProfile({ profile, onClose, onSaved }: { profile: TaggerProfile; on
           <label className="flabel">Name</label>
           <input className="input" value={p.name} onChange={(e) => set({ name: e.target.value })} />
         </div>
+        <Presets profile={p} onApply={set} />
+        <ProfileMismatch profile={p} servers={linked}>A library using this profile is linked to it.</ProfileMismatch>
         <Check label="Write tags to files" checked={p.write_tags} onChange={(v) => set({ write_tags: v })} />
         <Check label="Remove values that MusicBrainz doesn't provide" checked={p.remove_values} onChange={(v) => set({ remove_values: v })} />
         <Check label="Use the artist's current name" checked={p.use_current_artist_name} onChange={(v) => set({ use_current_artist_name: v })} />

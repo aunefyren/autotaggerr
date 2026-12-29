@@ -27,7 +27,8 @@ listening history, which only Plex has (`components.PlexServerClients`). The typ
 server is saved, because the library links' sections and the stored secret belong to that kind.
 
 **The linked server never decides what is written into files.** That is the tagger profile's job
-alone ([tagging.md](tagging.md)).
+alone ([tagging.md](tagging.md)). The forms only [warn](tagging.md#presets-and-the-mismatch-warning) when
+the two do not suit each other.
 
 **Clients are built from the rows per use**, never once at startup:
 `components.MediaServersForLibrary` reads a library's links to enabled servers when a pass reaches
