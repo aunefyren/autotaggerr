@@ -89,9 +89,28 @@ func NewPlexClient(baseURL, token string) *PlexClient {
 	return &PlexClient{
 		BaseURL:  strings.TrimRight(baseURL, "/"),
 		Token:    token,
-		HTTP:     &http.Client{Timeout: 10 * time.Second},
+		HTTP:     &http.Client{Timeout: 10 * time.Second, CheckRedirect: plexRedirect},
 		identity: &plexIdentity{},
 	}
+}
+
+// do sends a request with the token in a header. Never in the URL: Go puts the URL in
+// every connection error, and those reach the UI, Activity and the log.
+func (p *PlexClient) do(req *http.Request) (*http.Response, error) {
+	req.Header.Set("X-Plex-Token", p.Token)
+	return p.HTTP.Do(req)
+}
+
+// plexRedirect follows redirects like the default client, but does not carry the token
+// to another host, such as the login page of a proxy in front of Plex.
+func plexRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if !strings.EqualFold(req.URL.Hostname(), via[0].URL.Hostname()) {
+		req.Header.Del("X-Plex-Token")
+	}
+	return nil
 }
 
 // MachineIdentifier is the server's ID, from /identity, asked once per process. A
@@ -137,17 +156,12 @@ func (p *PlexClient) AlbumWebURL(albumKey string) (string, error) {
 }
 
 func (p *PlexClient) get(path string, dst any) error {
-	u := p.BaseURL + path
-	if strings.Contains(path, "?") {
-		u += "&"
-	} else {
-		u += "?"
+	req, err := http.NewRequest("GET", p.BaseURL+path, nil)
+	if err != nil {
+		return err
 	}
-	u += "X-Plex-Token=" + url.QueryEscape(p.Token)
-
-	req, _ := http.NewRequest("GET", u, nil)
 	req.Header.Set("Accept", "application/xml")
-	resp, err := p.HTTP.Do(req)
+	resp, err := p.do(req)
 	if err != nil {
 		return err
 	}
@@ -347,7 +361,7 @@ func (p *PlexClient) RefreshAlbum(albumKey string) error {
 	u := p.buildURL(refreshPath, map[string]string{"force": "1"})
 	req, _ := http.NewRequest("GET", u, nil)
 
-	resp, err := p.HTTP.Do(req)
+	resp, err := p.do(req)
 	if err != nil {
 		return err
 	}
@@ -360,7 +374,7 @@ func (p *PlexClient) RefreshAlbum(albumKey string) error {
 	// Optional fallback: try PUT if GET didn’t work
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
 		req2, _ := http.NewRequest("PUT", u, nil)
-		resp2, err2 := p.HTTP.Do(req2)
+		resp2, err2 := p.do(req2)
 		if err2 != nil {
 			return err2
 		}
@@ -384,22 +398,13 @@ func (p *PlexClient) HealthCheck() (health bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// Build URL with token
-	u := p.BaseURL + path
-	if strings.Contains(path, "?") {
-		u += "&"
-	} else {
-		u += "?"
-	}
-	u += "X-Plex-Token=" + url.QueryEscape(p.Token)
-
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", p.BaseURL+path, nil)
 	if err != nil {
 		return health, err
 	}
 	req.Header.Set("Accept", "application/xml")
 
-	resp, err := p.HTTP.Do(req)
+	resp, err := p.do(req)
 	if err != nil {
 		return health, err
 	}
@@ -429,7 +434,6 @@ func (p *PlexClient) buildURL(path string, q map[string]string) string {
 	u.Path = path
 
 	query := u.Query()
-	query.Set("X-Plex-Token", p.Token)
 	for k, v := range q {
 		query.Set(k, v)
 	}
@@ -577,7 +581,11 @@ func (p *PlexClient) ScanSections() error {
 	}
 	for _, key := range sections {
 		u := p.buildURL("/library/sections/"+url.PathEscape(key)+"/refresh", nil)
-		resp, err := p.HTTP.Get(u)
+		req, err := http.NewRequest("GET", u, nil)
+		if err != nil {
+			return err
+		}
+		resp, err := p.do(req)
 		if err != nil {
 			return err
 		}

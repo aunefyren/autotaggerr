@@ -369,7 +369,7 @@ func fetchFanartImage(providers ArtworkProviders, mbid, kind string) (Artwork, e
 	artworkThrottle("fanart")
 	resp, err := artworkClient.Get(url)
 	if err != nil {
-		return Artwork{}, fmt.Errorf("fanart.tv request failed: %w", err)
+		return Artwork{}, fmt.Errorf("fanart.tv request failed: %w", withoutURL(err))
 	}
 	defer resp.Body.Close()
 

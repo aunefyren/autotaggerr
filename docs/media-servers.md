@@ -119,6 +119,10 @@ Which tagger settings suit Navidrome is in
 Reading is open to anyone who edits a library, because the library form lists the servers to tick.
 Writing is admin-only for the reason download clients are: a row holds a credential.
 
+The token never goes in a request URL (`PlexClient.do` sends a header, Navidrome a request body): Go
+puts the URL in every connection error, and those errors reach the library form, Activity and the log.
+A service that only takes its key in the URL has its errors stripped of it (`withoutURL`).
+
 ## Upgrading from the config keys
 
 `files.LoadConfig` reads `plex_base_url` / `plex_token` from the raw file into `files.LegacyPlex`.

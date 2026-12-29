@@ -65,7 +65,7 @@ func newPlexMock(t *testing.T, routes map[string]string) *httptest.Server {
 		body := xmlBody
 		p := path
 		mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Query().Get("X-Plex-Token") == "" {
+			if r.Header.Get("X-Plex-Token") == "" {
 				t.Errorf("request to %s missing X-Plex-Token", p)
 			}
 			w.Header().Set("Content-Type", "application/xml")
