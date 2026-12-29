@@ -310,7 +310,10 @@ var ErrPlexAlbumNotFound = errors.New("no Plex album holds this file")
 // title searches in the client's sections; one is taken only if Plex lists this very
 // file among its tracks. Matching titles alone refreshed whatever same-named album
 // Plex had — in another section, or when this one was not in Plex at all.
-func (p *PlexClient) ResolveAlbumForFile(filePath, rootDir, artistName, albumTitle, trackTitle string) (string, error) {
+//
+// artistNames are the names Plex may have the album under, searched in turn
+// (AlbumArtistNames); a second one costs requests only when the first found nothing.
+func (p *PlexClient) ResolveAlbumForFile(filePath, rootDir string, artistNames []string, albumTitle, trackTitle string) (string, error) {
 	rel, err := filepath.Rel(rootDir, filePath)
 	if err != nil || rootDir == "" || strings.HasPrefix(rel, "..") {
 		// No library root to measure from: the file name is all that can be compared.
@@ -320,18 +323,20 @@ func (p *PlexClient) ResolveAlbumForFile(filePath, rootDir, artistName, albumTit
 	if err != nil {
 		return "", err
 	}
-	for _, section := range sections {
-		candidates, err := p.albumCandidates(section, artistName, albumTitle, trackTitle)
-		if err != nil {
-			return "", err
-		}
-		for _, key := range candidates {
-			holds, err := p.albumHoldsFile(key, filepath.ToSlash(rel))
+	for _, artistName := range artistNames {
+		for _, section := range sections {
+			candidates, err := p.albumCandidates(section, artistName, albumTitle, trackTitle)
 			if err != nil {
 				return "", err
 			}
-			if holds {
-				return key, nil
+			for _, key := range candidates {
+				holds, err := p.albumHoldsFile(key, filepath.ToSlash(rel))
+				if err != nil {
+					return "", err
+				}
+				if holds {
+					return key, nil
+				}
 			}
 		}
 	}
@@ -454,7 +459,7 @@ func PlexLoadAlbumKeyCache() error {
 // two albums can share — for a month when found and an hour when not, so an album
 // missing from Plex costs one lookup rather than one per track. The refresh path and
 // the album page's link both ask here, so a page opened after a run costs nothing.
-func PlexAlbumForFile(plexClient *PlexClient, filePath, rootDir, albumTitle, releaseArtist, trackTitle string) (string, error) {
+func PlexAlbumForFile(plexClient *PlexClient, filePath, rootDir, albumTitle string, artistNames []string, trackTitle string) (string, error) {
 	if plexClient == nil {
 		return "", nil
 	}
@@ -468,7 +473,7 @@ func PlexAlbumForFile(plexClient *PlexClient, filePath, rootDir, albumTitle, rel
 		return cached.AlbumKey, nil
 	}
 
-	resolved, err := plexClient.ResolveAlbumForFile(filePath, rootDir, releaseArtist, albumTitle, trackTitle)
+	resolved, err := plexClient.ResolveAlbumForFile(filePath, rootDir, artistNames, albumTitle, trackTitle)
 	if err != nil && !errors.Is(err, ErrPlexAlbumNotFound) {
 		return "", err
 	}
@@ -510,11 +515,11 @@ func InvalidatePlexAlbum(serverID, albumKey string) {
 
 // PlexRefreshForFile queues a refresh of the Plex album holding a file whose tags
 // just changed. A file no album holds queues nothing.
-func PlexRefreshForFile(refreshSet *AlbumRefreshSet, plexClient *PlexClient, filePath, rootDir, albumTitle, releaseArtist, trackTitle string) error {
+func PlexRefreshForFile(refreshSet *AlbumRefreshSet, plexClient *PlexClient, filePath, rootDir, albumTitle string, artistNames []string, trackTitle string) error {
 	if plexClient == nil {
 		return nil
 	}
-	albumKey, err := PlexAlbumForFile(plexClient, filePath, rootDir, albumTitle, releaseArtist, trackTitle)
+	albumKey, err := PlexAlbumForFile(plexClient, filePath, rootDir, albumTitle, artistNames, trackTitle)
 	if err != nil {
 		// Non-fatal: the file's tags were already written; we just can't queue a Plex
 		// refresh for it. The caller logs it once at Warn level with the album context.
@@ -529,23 +534,24 @@ func PlexRefreshForFile(refreshSet *AlbumRefreshSet, plexClient *PlexClient, fil
 }
 
 // PlexAlbumForItem is PlexAlbumForFile for an indexed file, with the names the
-// search needs read from its cached release the way the tagging path derives them.
+// search needs read from its cached release the way the tagging path derives them,
+// under the library's own tagger settings.
 // ok is false when the release is not cached — then there is nothing to search by,
 // and the caller has no link rather than a wrong one.
-func PlexAlbumForItem(plexClient *PlexClient, filePath, rootDir string, correlation models.Correlation) (key string, ok bool, err error) {
+func PlexAlbumForItem(plexClient *PlexClient, filePath, rootDir string, correlation models.Correlation, tagger models.TaggerSettings) (key string, ok bool, err error) {
 	release, cached := CachedRelease(correlation.MBReleaseID)
 	if !cached {
 		return "", false, nil
 	}
-	track, media, found := matchCorrelatedTrack(release, correlation)
+	track, _, found := matchCorrelatedTrack(release, correlation)
 	if !found {
 		return "", false, nil
 	}
-	tags, err := BuildFileTags(track, media, release, models.TaggerSettings{})
-	if err != nil {
-		return "", false, err
+	names := AlbumArtistNames(release, tagger)
+	if len(names) == 0 {
+		return "", false, errors.New("failed to determine album artist")
 	}
-	key, err = PlexAlbumForFile(plexClient, filePath, rootDir, release.Title, tags.AlbumArtist, track.Title)
+	key, err = PlexAlbumForFile(plexClient, filePath, rootDir, release.Title, names, track.Title)
 	return key, err == nil, err
 }
 

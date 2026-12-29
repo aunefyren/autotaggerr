@@ -165,6 +165,7 @@ func TestCRUDAppliesEveryField(t *testing.T) {
 		"custom_artist_delimiter_commas": true, "ignore_redundant_contributing_artists": true,
 		"max_genres": 3, "mp3_multi_value_tags": true, "single_record_label": true,
 		"musicbrainz_release_type": true, "ignore_remix_editions": true, "original_date_as_date": true,
+		"full_album_artist": true, "artist_sort_lists": true, "release_comment": true,
 	})
 	var storedTP models.TaggerProfile
 	if err := api.DB.First(&storedTP, "id = ?", tp["id"]).Error; err != nil {
@@ -174,7 +175,8 @@ func TestCRUDAppliesEveryField(t *testing.T) {
 		!storedTP.UseCustomArtistDelimiter || storedTP.CustomArtistDelimiter != " & " ||
 		!storedTP.CustomArtistDelimiterCommas || !storedTP.IgnoreRedundantContributingArtists ||
 		storedTP.MaxGenres != 3 || !storedTP.MP3MultiValueTags || !storedTP.SingleRecordLabel ||
-		!storedTP.MusicBrainzReleaseType || !storedTP.IgnoreRemixEditions || !storedTP.OriginalDateAsDate {
+		!storedTP.MusicBrainzReleaseType || !storedTP.IgnoreRemixEditions || !storedTP.OriginalDateAsDate ||
+		!storedTP.FullAlbumArtist || !storedTP.ArtistSortLists || !storedTP.ReleaseComment {
 		t.Errorf("tagger profile = %+v, want every field sent", storedTP)
 	}
 

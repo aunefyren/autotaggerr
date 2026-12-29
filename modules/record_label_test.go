@@ -55,13 +55,14 @@ func TestSingleRecordLabel(t *testing.T) {
 // fingerprint and re-process the whole library. Turned on, they change it.
 func TestSingleRecordLabelIsNotInTheFingerprintWhileOff(t *testing.T) {
 	off, _ := json.Marshal(models.TaggerSettings{})
-	for _, field := range []string{"SingleRecordLabel", "MusicBrainzReleaseType", "IgnoreRemixEditions", "OriginalDateAsDate"} {
+	for _, field := range []string{"SingleRecordLabel", "MusicBrainzReleaseType", "IgnoreRemixEditions", "OriginalDateAsDate", "FullAlbumArtist", "ArtistSortLists", "ReleaseComment"} {
 		if strings.Contains(string(off), field) {
 			t.Errorf("settings JSON at its zero value = %s, want %s absent", off, field)
 		}
 	}
-	on, _ := json.Marshal(models.TaggerSettings{SingleRecordLabel: true, MusicBrainzReleaseType: true, IgnoreRemixEditions: true, OriginalDateAsDate: true})
-	for _, field := range []string{"SingleRecordLabel", "MusicBrainzReleaseType", "IgnoreRemixEditions", "OriginalDateAsDate"} {
+	on, _ := json.Marshal(models.TaggerSettings{SingleRecordLabel: true, MusicBrainzReleaseType: true, IgnoreRemixEditions: true, OriginalDateAsDate: true,
+		FullAlbumArtist: true, ArtistSortLists: true, ReleaseComment: true})
+	for _, field := range []string{"SingleRecordLabel", "MusicBrainzReleaseType", "IgnoreRemixEditions", "OriginalDateAsDate", "FullAlbumArtist", "ArtistSortLists", "ReleaseComment"} {
 		if !strings.Contains(string(on), field) {
 			t.Errorf("settings JSON with %s on = %s, want it present so files re-tag", field, on)
 		}

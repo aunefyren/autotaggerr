@@ -146,7 +146,8 @@ func buildFLACDesiredTags(metadata models.FileTags) map[string][]string {
 		"ARTIST":      single(metadata.Artist),
 		"ARTISTS":     metadata.Artists,
 		"ALBUMARTIST": single(metadata.AlbumArtist),
-		// ALBUMARTIST stays single-valued because Plex has no concept of several
+		// ALBUMARTIST stays single-valued (the first artist, or the whole credit as one
+		// string: TaggerSettings.FullAlbumArtist) because Plex has no concept of several
 		// artists and renders a joined string as one artist literally named "A; B" —
 		// and because ffmpeg joins repeated Vorbis comments with ";" on read, that
 		// stays true even once this engine writes the spec-correct form.
@@ -201,6 +202,7 @@ func buildFLACDesiredTags(metadata models.FileTags) map[string][]string {
 		desired[TempoTagKey] = single(metadata.BPM)
 	}
 	addReplayGain(desired, metadata.ReplayGain)
+	addOptionalLists(desired, metadata, "MUSICBRAINZ_ALBUMCOMMENT")
 	// Credits only when they were looked up (FileTags.HasCredits), for the same
 	// reason: a release cached without relationships must not clear them.
 	if metadata.HasCredits {
@@ -226,6 +228,22 @@ func buildFLACDesiredTags(metadata models.FileTags) map[string][]string {
 		desired["WORK"] = c.Works
 	}
 	return desired
+}
+
+// addOptionalLists adds the tags a profile opts into: the per-artist sort names, which
+// both engines spell alike, and the release comment under the engine's own key. Left out
+// altogether while the profile does not write them, so the diff never looks at a value
+// another tagger put there.
+func addOptionalLists(desired map[string][]string, metadata models.FileTags, commentKey string) {
+	if len(metadata.ArtistSorts) > 0 {
+		desired["ARTISTSSORT"] = metadata.ArtistSorts
+	}
+	if len(metadata.AlbumArtistSorts) > 0 {
+		desired["ALBUMARTISTSSORT"] = metadata.AlbumArtistSorts
+	}
+	if metadata.HasReleaseComment {
+		desired[commentKey] = single(metadata.ReleaseComment)
+	}
 }
 
 // SetFlacTags updates multiple Vorbis comment tags on a FLAC file. The returned

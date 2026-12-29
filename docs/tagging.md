@@ -250,15 +250,24 @@ top `max_genres` (tagger profile; default 5, matching Picard).
 
 ## Album artists
 
-`ALBUMARTIST` holds the **first** credited artist only, because Plex has no concept of several and
-renders a joined string as one artist literally named `A; B`. `ALBUMARTISTS` carries the whole
-credit beside it, exactly as `ARTISTS` sits beside `ARTIST` — players that understand it (Navidrome
-reads `albumartists` natively and prefers it) get the full credit, and the rest ignore it.
+`ALBUMARTIST` holds the **first** credited artist only by default, because Plex has no concept of
+several and renders a joined string as one artist literally named `A; B`. `ALBUMARTISTS` carries the
+whole credit beside it, exactly as `ARTISTS` sits beside `ARTIST` — players that understand it
+(Navidrome reads `albumartists` natively and prefers it) get the full credit, and the rest ignore it.
+
+The tagger profile's `full_album_artist` writes the whole credit in `ALBUMARTIST` instead, joined
+exactly like `ARTIST` (the profile's names and delimiter, or MusicBrainz's join phrases), as Picard
+does. `ALBUMARTISTSORT` follows it. Navidrome links the artists from `ALBUMARTISTS` but *displays*
+`ALBUMARTIST`, so with the first artist only, the second is linked and never shown.
+
+Plex files an album under what `ALBUMARTIST` said when it last read the files. The album lookup
+therefore searches by the first artist and then by the full credit (`modules.AlbumArtistNames`), so a
+refresh works before and after Plex has seen the change.
 
 **Multi-value is per field, and this is the field it stops at.** Writing several `ALBUMARTIST`
 comments on a FLAC would not help: ffmpeg joins them back with `;` on read, which is exactly how
-Plex ends up with one artist named `A;B`. So `ALBUMARTIST` stays single-valued on both engines
-even though the format could carry more.
+Plex ends up with one artist named `A;B`. So `ALBUMARTIST` stays one string on both engines, full
+credit or not, even though the format could carry more.
 
 Before `ALBUMARTISTS` existed the names disagreed with `MUSICBRAINZ_ALBUMARTISTID`, which has
 always listed every credited artist's MBID.
@@ -270,8 +279,8 @@ spellings are Picard's tag mapping, compared side by side with what Jellyfin's p
 read:
 
 - **Sort names.** `ARTISTSORT` is the track credit by each artist's MusicBrainz sort name, joined
-  like `ARTIST` (`Nicks, Stevie & Buckingham, Lindsey`). `ALBUMARTISTSORT` is the first album
-  artist's, because `ALBUMARTIST` is the first only. Plex reads both, but only when it first ingests
+  like `ARTIST` (`Nicks, Stevie & Buckingham, Lindsey`). `ALBUMARTISTSORT` is `ALBUMARTIST`'s credit
+  by sort name: the first album artist's, or all of them with `full_album_artist`. Plex reads both, but only when it first ingests
   an artist, so changing them later needs Plex to forget the artist. A blanked redundant `ARTIST`
   takes its sort name with it.
 - **`DISCSUBTITLE`** is the medium's own title; **`LANGUAGE`** is the release's text language (ISO
@@ -359,6 +368,31 @@ and its API read back:
   `DISCSUBTITLE` changed nothing in the API. They are written for Plex, Picard, Navidrome and the
   rest.
 
+## What Navidrome reads, measured
+
+Navidrome 0.66.0 was run in Docker against FLAC and MP3 files written by Autotaggerr, and its API
+read back. The release was a live EP credited to two artists, from 1977 and reissued in 2011.
+
+- **Artists.** `ARTISTS` and `ALBUMARTISTS` win over `ARTIST` and `ALBUMARTIST` and are **not split**.
+  A joined MP3 value is therefore one artist named `A; B`, and the joined MBIDs are not valid UUIDs, so
+  it has no MusicBrainz ID. MP3s need `mp3_multi_value_tags`.
+- **Sort names** are paired with the artists by position. Given only `ARTISTSORT`, the first artist
+  got the whole joined string and the second nothing. `artist_sort_lists` writes `ARTISTSSORT` and
+  `ALBUMARTISTSSORT`, one value per artist in the order of `ARTISTS` and `ALBUMARTISTS`.
+- **Release type.** `album; live` is one type of that name. `musicbrainz_release_type` gives `ep` and
+  `live`.
+- **Dates.** `DATE` is the album's year. With `original_date_as_date` that is 1977, and 2011 stays the
+  release date.
+- **Version.** `MUSICBRAINZ_ALBUMCOMMENT` is the album's version. `release_comment` writes the
+  release's MusicBrainz disambiguation there (`TXXX:MusicBrainz Album Comment` on MP3).
+- **Genres** split on `;` either way. Labels and ISRCs do not.
+
+`artist_sort_lists` and `release_comment` are off by default. While off, their keys are absent from
+the diff, so `remove_values` cannot clear another tagger's values, and turning one off leaves what was
+written. With `release_comment` on, an edition without a disambiguation clears a stale one under
+`remove_values`. Tests: `TestFullAlbumArtist`, `TestOptionalTagsRoundTrip`,
+`TestPlexFindsAlbumUnderEitherAlbumArtist`.
+
 ## Release type
 
 Two forms, chosen per tagger profile:
@@ -395,8 +429,8 @@ A release group with no known first date keeps the edition's date rather than no
 get the same with `$set(date,%originaldate%)`.
 
 **Settings added after profiles existed are `omitempty` in `TaggerSettings`** while they mean what
-was already written: `single_record_label`, `musicbrainz_release_type`, `ignore_remix_editions` and
-`original_date_as_date`. `Tagger.Fingerprint` hashes the settings as JSON, so a new field present
+was already written: `single_record_label`, `musicbrainz_release_type`, `ignore_remix_editions`,
+`original_date_as_date`, `full_album_artist`, `artist_sort_lists` and `release_comment`. `Tagger.Fingerprint` hashes the settings as JSON, so a new field present
 at its zero value would have changed every profile's fingerprint and re-processed every file.
 Fields that add new tags (the sort names and the rest) need no such care. Skip-unchanged does not
 look at the tag set, so they reach files the next time each is processed, which every release does

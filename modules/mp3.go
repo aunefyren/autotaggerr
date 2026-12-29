@@ -74,8 +74,7 @@ func buildMP3DesiredTags(metadata models.FileTags) map[string][]string {
 		"ARTIST":      single(metadata.Artist),
 		"ARTISTS":     metadata.Artists,
 		"ALBUMARTIST": single(metadata.AlbumArtist),
-		// Single-valued for Plex, which renders a joined string as one artist named
-		// "A; B"; ALBUMARTISTS carries the full credit alongside it.
+		// Single-valued, as on FLAC; ALBUMARTISTS carries the full credit alongside it.
 		"ALBUMARTISTS": metadata.AlbumArtists,
 		// TSOP and TSO2, through id3TextFrameForKey.
 		"ARTISTSORT":      single(metadata.ArtistSort),
@@ -152,6 +151,8 @@ func buildMP3DesiredTags(metadata models.FileTags) map[string][]string {
 	}
 	// TXXX:REPLAYGAIN_*, as Picard and rsgain spell them.
 	addReplayGain(desired, metadata.ReplayGain)
+	// TXXX frames: TXXX:ARTISTSSORT, TXXX:ALBUMARTISTSSORT, TXXX:MusicBrainz Album Comment.
+	addOptionalLists(desired, metadata, "MusicBrainz Album Comment")
 	// Credits in Picard's ID3v2.4 frames, only when they were looked up (see
 	// buildFLACDesiredTags): TCOM, TSOC, TEXT, TPE3 and TPE4 through
 	// id3TextFrameForKey; TIPL and TMCL as role-and-name pairs (id3PairListFrames);
