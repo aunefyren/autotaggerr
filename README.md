@@ -211,13 +211,15 @@ Libraries without a manager, or with the native one, do not need Lidarr at all.
 
 Add it under **Media servers** with an administrator's API key (Navidrome 0.65 or later) or user name
 and password; it is then asked for a quick scan after a run changes files. The
-tagger profile is set separately, and these settings suit it:
+tagger profile is set separately: press **Navidrome** under *Fill in for a media server* in the
+profile, which sets these:
 
 - Turn on `mp3_multi_value_tags`. Without it, an MP3 credited to two artists shows one artist named
   `A; B`. FLAC is right either way.
 - Turn on `artist_sort_lists`, or the first artist of a shared credit gets everybody's sort name.
 - Turn on `musicbrainz_release_type` (*Write release types the way Plex reads them*, off) and
   `original_date_as_date`.
+- `single_record_label` goes off, so every label is kept.
 - `full_album_artist` shows every album artist, and `release_comment` shows the edition
   (*deluxe edition*) as the album's version.
 

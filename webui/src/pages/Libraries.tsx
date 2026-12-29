@@ -9,6 +9,7 @@ import { OrganiseDialog } from "../components/OrganiseDialog";
 import { ScanDialog } from "../components/ScanDialog";
 import { TempoAnalysis } from "../components/TempoAnalysis";
 import { LoudnessAnalysis } from "../components/LoudnessAnalysis";
+import { ProfileMismatch } from "../components/ProfileMismatch";
 import { useToast } from "../toast";
 import { useSetup } from "../setup";
 
@@ -458,7 +459,7 @@ function LibraryForm({ initial, options, onClose, onSaved }: { initial?: Library
           </div>
         )}
 
-        <MediaServerLinks links={mediaServers} onChange={setMediaServers} />
+        <MediaServerLinks links={mediaServers} onChange={setMediaServers} profile={options.profiles.find((p) => p.id === profileId)} />
 
         <label className="row" style={{ gap: 8, cursor: "pointer" }}>
           <input type="checkbox" checked={useAcoustID} onChange={(e) => setUseAcoustID(e.target.checked)} />
@@ -575,7 +576,7 @@ function LibraryForm({ initial, options, onClose, onSaved }: { initial?: Library
  * control, rather than a mode select beside a list. Absent when there are no servers:
  * a list of nothing to tick would only say so less clearly than the line it shows.
  */
-function MediaServerLinks({ links, onChange }: { links: LibraryMediaServer[]; onChange: (next: LibraryMediaServer[]) => void }) {
+function MediaServerLinks({ links, onChange, profile }: { links: LibraryMediaServer[]; onChange: (next: LibraryMediaServer[]) => void; profile?: TaggerProfile }) {
   const servers = useFetch<MediaServer[]>(() => api.get("/media-servers"));
   const linked = (id: string) => links.find((l) => l.media_server_id === id);
   const toggle = (id: string, on: boolean) =>
@@ -610,6 +611,11 @@ function MediaServerLinks({ links, onChange }: { links: LibraryMediaServer[]; on
             {servers.data.some((s) => s.type === "plex") && "Plex refreshes only the album it lists the file in, so every section is a safe default; naming one saves the search. "}
             {servers.data.some((s) => s.type === "navidrome") && "Navidrome runs a quick scan, which re-reads only folders that changed; naming the library saves it looking through the others."}
           </span>
+          {profile && (
+            <ProfileMismatch profile={profile} servers={servers.data.filter((s) => linked(s.id))}>
+              Change it under <Link to="/tagger-profiles">Tagger profiles</Link>, or choose another above.
+            </ProfileMismatch>
+          )}
         </>
       )}
     </div>
