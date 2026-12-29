@@ -139,6 +139,9 @@ function EditProfile({ profile, onClose, onSaved }: { profile: TaggerProfile; on
         musicbrainz_release_type: p.musicbrainz_release_type,
         ignore_remix_editions: p.ignore_remix_editions,
         original_date_as_date: p.original_date_as_date,
+        full_album_artist: p.full_album_artist,
+        artist_sort_lists: p.artist_sort_lists,
+        release_comment: p.release_comment,
         naming_artist_folder: stored("artist_folder"),
         naming_album_folder: stored("album_folder"),
         naming_media_folder: stored("media_folder"),
@@ -184,6 +187,31 @@ function EditProfile({ profile, onClose, onSaved }: { profile: TaggerProfile; on
             <span className="mono">ARTIST</span> only: without it, Plex shows a name from its own data, often an old
             one (<span className="mono">Snoop Doggy Dogg</span>), and Jellyfin shows none. Plex already hides a track
             artist that matches the album artist.
+          </p>
+        </div>
+        <div className="field">
+          <Check
+            label="Write every album artist in the album artist tag"
+            checked={p.full_album_artist}
+            onChange={(v) => set({ full_album_artist: v })}
+          />
+          <p className="muted" style={{ margin: "4px 0 0", fontSize: 12 }}>
+            On, an album credited to two artists gets both in <span className="mono">ALBUMARTIST</span>, joined like
+            the track artist, as Picard writes it. Leave it off for Plex, which files the joined name as one artist of
+            its own; off, only the first artist is written. <span className="mono">ALBUMARTISTS</span> always lists
+            them all separately.
+          </p>
+        </div>
+        <div className="field">
+          <Check
+            label="Write a sort name for each artist"
+            checked={p.artist_sort_lists}
+            onChange={(v) => set({ artist_sort_lists: v })}
+          />
+          <p className="muted" style={{ margin: "4px 0 0", fontSize: 12 }}>
+            Adds <span className="mono">ARTISTSSORT</span> and <span className="mono">ALBUMARTISTSSORT</span>. Navidrome
+            needs them to sort each artist of a shared credit: without them the first one gets everybody's sort name.
+            For MP3s, turn on true multi-value tags as well.
           </p>
         </div>
         <div className="field">
@@ -266,6 +294,17 @@ function EditProfile({ profile, onClose, onSaved }: { profile: TaggerProfile; on
             <span className="mono">DATE</span> and <span className="mono">YEAR</span> carry the date the album first came
             out. Nothing is lost: <span className="mono">ORIGINALDATE</span> keeps the original either way, and{" "}
             <span className="mono">RELEASEDATE</span> the edition's.
+          </p>
+        </div>
+        <div className="field">
+          <Check
+            label="Write the edition's comment"
+            checked={p.release_comment}
+            onChange={(v) => set({ release_comment: v })}
+          />
+          <p className="muted" style={{ margin: "4px 0 0", fontSize: 12 }}>
+            MusicBrainz's note on what sets an edition apart, such as <em>deluxe edition</em>, as{" "}
+            <span className="mono">MUSICBRAINZ_ALBUMCOMMENT</span>. Navidrome shows it as the album's version.
           </p>
         </div>
         {naming.err && <ErrorNote message={naming.err} />}

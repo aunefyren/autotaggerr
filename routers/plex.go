@@ -297,10 +297,11 @@ func (a *API) plexAlbumLinks(releaseGroupMBID string, only *uuid.UUID) ([]collec
 		if !ok || (only != nil && library.ID != *only) {
 			continue
 		}
+		tagger := components.TaggerSettingsForLibrary(a.DB, library)
 		for _, client := range components.MediaServersForLibrary(a.DB, library) {
 			key, found, err := modules.PlexAlbumForItem(client, item.Path, library.Path, models.Correlation{
 				MBReleaseID: item.MBReleaseID, MBReleaseTrackID: item.MBReleaseTrackID, MBRecordingID: item.MBRecordingID,
-			})
+			}, tagger)
 			if err != nil {
 				logger.Log.Warnf("failed to find %s on %s: %s", item.Path, client.DisplayName(), err.Error())
 				continue

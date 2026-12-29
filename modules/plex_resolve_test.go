@@ -66,7 +66,7 @@ func TestResolveAlbumForFileTakesTheAlbumHoldingTheFile(t *testing.T) {
 			"/library/metadata/20": {"/data/music/Artist/Album (2020)/01 Song.flac"},
 		},
 	}
-	key, err := f.client(t).ResolveAlbumForFile(ourFile, "/music", "Artist", "Album", "Song")
+	key, err := f.client(t).ResolveAlbumForFile(ourFile, "/music", []string{"Artist"}, "Album", "Song")
 	if err != nil || key != "/library/metadata/20" {
 		t.Fatalf("resolved (%q, %v), want the album holding the file", key, err)
 	}
@@ -80,7 +80,7 @@ func TestResolveAlbumForFileRefusesATitleOnlyMatch(t *testing.T) {
 		albums:   map[string]map[string]string{"1": {"/library/metadata/10": "Album"}},
 		files:    map[string][]string{"/library/metadata/10": {"/data/music/Someone Else/Album/01 Song.flac"}},
 	}
-	if key, err := f.client(t).ResolveAlbumForFile(ourFile, "/music", "Artist", "Album", "Song"); err != ErrPlexAlbumNotFound {
+	if key, err := f.client(t).ResolveAlbumForFile(ourFile, "/music", []string{"Artist"}, "Album", "Song"); err != ErrPlexAlbumNotFound {
 		t.Fatalf("resolved (%q, %v), want ErrPlexAlbumNotFound", key, err)
 	}
 }
@@ -100,7 +100,7 @@ func TestForLibraryNarrowsOrSkips(t *testing.T) {
 	}
 	client := f.client(t)
 	scoped := client.InSection(" 2 ")
-	key, err := scoped.ResolveAlbumForFile(ourFile, "/music", "Artist", "Album", "Song")
+	key, err := scoped.ResolveAlbumForFile(ourFile, "/music", []string{"Artist"}, "Album", "Song")
 	if err != nil || key != "/library/metadata/20" {
 		t.Errorf("resolved (%q, %v) in section 2, want its album", key, err)
 	}
@@ -122,7 +122,7 @@ func TestPlexRefreshForFileCachesPerFolder(t *testing.T) {
 	client := f.client(t)
 
 	set := NewAlbumRefreshSet()
-	if err := PlexRefreshForFile(set, client, ourFile, "/music", "Album", "Artist", "Song"); err != nil {
+	if err := PlexRefreshForFile(set, client, ourFile, "/music", "Album", []string{"Artist"}, "Song"); err != nil {
 		t.Fatal(err)
 	}
 	if got := set.Snapshot(); len(got) != 1 || got[0].Name != "Album" || got[0].Key != "/library/metadata/10" {
@@ -130,7 +130,7 @@ func TestPlexRefreshForFileCachesPerFolder(t *testing.T) {
 	}
 	before := f.requests.Load()
 	second := filepath.Join(filepath.Dir(ourFile), "02 Other.flac")
-	if err := PlexRefreshForFile(set, client, second, "/music", "Album", "Artist", "Other"); err != nil {
+	if err := PlexRefreshForFile(set, client, second, "/music", "Album", []string{"Artist"}, "Other"); err != nil {
 		t.Fatal(err)
 	}
 	if f.requests.Load() != before {
@@ -139,11 +139,11 @@ func TestPlexRefreshForFileCachesPerFolder(t *testing.T) {
 
 	missing := "/music/Artist/Not In Plex/01 Song.flac"
 	empty := NewAlbumRefreshSet()
-	if err := PlexRefreshForFile(empty, client, missing, "/music", "Missing", "Artist", "Song"); err != nil {
+	if err := PlexRefreshForFile(empty, client, missing, "/music", "Missing", []string{"Artist"}, "Song"); err != nil {
 		t.Fatalf("an album Plex lacks is not an error: %v", err)
 	}
 	before = f.requests.Load()
-	if err := PlexRefreshForFile(empty, client, filepath.Join(filepath.Dir(missing), "02.flac"), "/music", "Missing", "Artist", "Song"); err != nil {
+	if err := PlexRefreshForFile(empty, client, filepath.Join(filepath.Dir(missing), "02.flac"), "/music", "Missing", []string{"Artist"}, "Song"); err != nil {
 		t.Fatal(err)
 	}
 	if len(empty.Snapshot()) != 0 {
@@ -153,7 +153,7 @@ func TestPlexRefreshForFileCachesPerFolder(t *testing.T) {
 		t.Error("an album Plex lacks was searched for again on its next track")
 	}
 
-	if err := PlexRefreshForFile(set, nil, ourFile, "/music", "Album", "Artist", "Song"); err != nil {
+	if err := PlexRefreshForFile(set, nil, ourFile, "/music", "Album", []string{"Artist"}, "Song"); err != nil {
 		t.Errorf("a nil client is a no-op, got %v", err)
 	}
 }
@@ -165,7 +165,7 @@ func TestPlexRefreshForFileReportsLookupFailures(t *testing.T) {
 		http.Error(w, "down", http.StatusInternalServerError)
 	}))
 	set := NewAlbumRefreshSet()
-	err := PlexRefreshForFile(set, down, ourFile, "/music", "Album", "Artist", "Song")
+	err := PlexRefreshForFile(set, down, ourFile, "/music", "Album", []string{"Artist"}, "Song")
 	if err == nil || !strings.Contains(err.Error(), "resolve Plex album") {
 		t.Errorf("err = %v, want the lookup named", err)
 	}

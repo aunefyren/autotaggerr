@@ -193,6 +193,9 @@ type mcpTaggerProfileRow struct {
 	MusicBrainzReleaseType bool   `json:"musicbrainz_release_type"`
 	IgnoreRemixEditions    bool   `json:"ignore_remix_editions"`
 	OriginalDateAsDate     bool   `json:"original_date_as_date"`
+	FullAlbumArtist        bool   `json:"full_album_artist"`
+	ArtistSortLists        bool   `json:"artist_sort_lists"`
+	ReleaseComment         bool   `json:"release_comment"`
 	NamingArtistFolder     string `json:"naming_artist_folder,omitempty"`
 	NamingAlbumFolder      string `json:"naming_album_folder,omitempty"`
 	NamingMediaFolder      string `json:"naming_media_folder,omitempty"`
@@ -338,6 +341,7 @@ func (a *API) mcpGetConfiguration(_ context.Context, _ *mcp.CallToolRequest, _ m
 		out.TaggerProfiles = append(out.TaggerProfiles, mcpTaggerProfileRow{
 			ID: p.ID.String(), Name: p.Name, WriteTags: p.WriteTags, MaxGenres: p.MaxGenres, MP3MultiValueTags: p.MP3MultiValueTags, SingleRecordLabel: p.SingleRecordLabel,
 			MusicBrainzReleaseType: p.MusicBrainzReleaseType, IgnoreRemixEditions: p.IgnoreRemixEditions, OriginalDateAsDate: p.OriginalDateAsDate,
+			FullAlbumArtist: p.FullAlbumArtist, ArtistSortLists: p.ArtistSortLists, ReleaseComment: p.ReleaseComment,
 			NamingArtistFolder: p.NamingArtistFolder, NamingAlbumFolder: p.NamingAlbumFolder,
 			NamingMediaFolder: p.NamingMediaFolder, NamingTrackFile: p.NamingTrackFile,
 			NamingArtistFolderConflict: p.NamingArtistFolderConflict, NamingAlbumFolderConflict: p.NamingAlbumFolderConflict,

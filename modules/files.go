@@ -654,7 +654,7 @@ func ProcessTrackFileAfterMatch(
 		// each is looked up and refreshed on its own; one that is down costs its own
 		// refresh, not the others'.
 		for _, server := range plexClient {
-			if err := PlexRefreshForFile(refreshSet, server, filePath, rootDir, response.Title, metadata.AlbumArtist, track.Title); err != nil {
+			if err := PlexRefreshForFile(refreshSet, server, filePath, rootDir, response.Title, AlbumArtistNames(response, tagger), track.Title); err != nil {
 				logger.Log.Warnf("failed to prepare a refresh on %s for album. error: %s", server.DisplayName(), err.Error())
 			}
 		}
@@ -663,6 +663,35 @@ func ProcessTrackFileAfterMatch(
 	logger.Log.Debug("file processed. " + changeString + ". path: '" + filePath + "'")
 	return unchanged, tagsWritten, changed, nil
 
+}
+
+// albumArtistCredit is the part of a release's credit ALBUMARTIST names: the first
+// artist, or all of them with the profile's FullAlbumArtist. The first artist's join
+// phrase is dropped with the artists it led to.
+func albumArtistCredit(release models.MusicBrainzReleaseResponse, tagger models.TaggerSettings) []models.ArtistCredit {
+	if tagger.FullAlbumArtist || len(release.ArtistCredit) == 0 {
+		return release.ArtistCredit
+	}
+	first := release.ArtistCredit[0]
+	first.Joinphrase = ""
+	return []models.ArtistCredit{first}
+}
+
+// AlbumArtistNames is what a media server may have filed a release under: the first
+// credited artist, then what ALBUMARTIST says when that is the whole credit. Both,
+// because the server holds whatever the tag said when it last read the file, which is
+// the old form until it has seen a profile's change.
+func AlbumArtistNames(release models.MusicBrainzReleaseResponse, tagger models.TaggerSettings) []string {
+	if len(release.ArtistCredit) == 0 {
+		return nil
+	}
+	tagged := MusicBrainzArtistsArrayToString(albumArtistCredit(release, tagger), tagger)
+	tagger.FullAlbumArtist = false
+	first := MusicBrainzArtistsArrayToString(albumArtistCredit(release, tagger), tagger)
+	if tagged == first {
+		return []string{first}
+	}
+	return []string{first, tagged}
 }
 
 // BuildFileTags maps a matched MusicBrainz track/release onto the FileTags we
@@ -674,19 +703,11 @@ func BuildFileTags(
 	response models.MusicBrainzReleaseResponse,
 	tagger models.TaggerSettings,
 ) (models.FileTags, error) {
-	// determine release artist
-	releaseArtist := ""
-	if len(response.ArtistCredit) > 0 {
-		if tagger.UseCurrentArtistName {
-			// use current artist name if configured
-			releaseArtist = response.ArtistCredit[0].Artist.Name
-		} else {
-			// use original release artist name if configured
-			releaseArtist = response.ArtistCredit[0].Name
-		}
-	} else {
+	if len(response.ArtistCredit) == 0 {
 		return models.FileTags{}, errors.New("failed to determine album artist")
 	}
+	albumCredit := albumArtistCredit(response, tagger)
+	releaseArtist := MusicBrainzArtistsArrayToString(albumCredit, tagger)
 
 	trackArtist := MusicBrainzArtistsArrayToString(track.ArtistCredit, tagger) // change the array into string to be tagged
 	// "Redundant" means the track credit says nothing the album artist does not
@@ -702,11 +723,8 @@ func BuildFileTags(
 		// The sort name goes with the name it sorts: no ARTIST, no ARTISTSORT.
 		trackArtist, trackArtistSort = "", ""
 	}
-	// The first album artist's sort name, matching ALBUMARTIST being the first only.
-	releaseArtistSort := strings.TrimSpace(response.ArtistCredit[0].Artist.SortName)
-	if releaseArtistSort == "" {
-		releaseArtistSort = releaseArtist
-	}
+	// The same credit as ALBUMARTIST, by sort name.
+	releaseArtistSort := MusicBrainzArtistsSortString(albumCredit, tagger)
 	logger.Log.Trace("track artists: " + trackArtist)
 
 	// creditedNames lists the names behind an artist credit, honouring the profile's
@@ -817,6 +835,23 @@ func BuildFileTags(
 	if response.RelationsIncluded {
 		metadata.Credits = TrackCredits(response, media, track, tagger)
 		metadata.HasCredits = true
+	}
+
+	if tagger.ArtistSortLists {
+		// Built per credit like ARTISTS, so the two lists pair up by position.
+		creditedSorts := func(credits []models.ArtistCredit) []string {
+			sorts := make([]string, 0, len(credits))
+			for _, credit := range credits {
+				sorts = append(sorts, creditSortName(credit, tagger))
+			}
+			return utilities.NormalizeTagValues(sorts)
+		}
+		metadata.ArtistSorts = creditedSorts(track.ArtistCredit)
+		metadata.AlbumArtistSorts = creditedSorts(response.ArtistCredit)
+	}
+	if tagger.ReleaseComment {
+		metadata.ReleaseComment = strings.TrimSpace(response.Disambiguation)
+		metadata.HasReleaseComment = true
 	}
 
 	genres := make([]models.MusicBrainzNamedCount, 0, len(response.ReleaseGroup.Genres))

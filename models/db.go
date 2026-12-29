@@ -368,6 +368,10 @@ type TaggerProfile struct {
 	MusicBrainzReleaseType bool `json:"musicbrainz_release_type"`
 	IgnoreRemixEditions    bool `json:"ignore_remix_editions"`
 	OriginalDateAsDate     bool `json:"original_date_as_date"`
+	// FullAlbumArtist, ArtistSortLists and ReleaseComment: see TaggerSettings.
+	FullAlbumArtist bool `json:"full_album_artist"`
+	ArtistSortLists bool `json:"artist_sort_lists"`
+	ReleaseComment  bool `json:"release_comment"`
 	// The naming templates: where a file belongs under its library root, one template
 	// per path level. Empty means the default (see NamingTemplates), so a profile row
 	// predating the columns names files the way the layout convention always has.
@@ -454,6 +458,23 @@ type TaggerSettings struct {
 	// All three are omitempty for the reason SingleRecordLabel is: a field present
 	// while it means today's behaviour would have changed every profile's fingerprint.
 	OriginalDateAsDate bool `json:",omitempty"`
+	// FullAlbumArtist writes the release's whole credit as ALBUMARTIST, joined the way
+	// ARTIST is, with ALBUMARTISTSORT to match — as Picard does. Off (the default)
+	// writes the first credited artist only, because Plex has no concept of several and
+	// files the joined string as one artist named "A & B". ALBUMARTISTS carries the
+	// credit as separate values either way.
+	FullAlbumArtist bool `json:",omitempty"`
+	// ArtistSortLists writes ARTISTSSORT and ALBUMARTISTSSORT: one sort name per artist,
+	// in the order of ARTISTS and ALBUMARTISTS. Navidrome pairs the lists by position;
+	// without them it gives the first artist the whole joined ARTISTSORT.
+	ArtistSortLists bool `json:",omitempty"`
+	// ReleaseComment writes the release's MusicBrainz disambiguation ("deluxe edition")
+	// as MUSICBRAINZ_ALBUMCOMMENT, which Navidrome shows as the album's version.
+	//
+	// These three are omitempty for the reason SingleRecordLabel is. While the last two
+	// are off their keys are absent from the diff, not empty, so remove_values never
+	// clears what another tagger wrote there.
+	ReleaseComment bool `json:",omitempty"`
 	// BPMWrite and BPMMinConfidence govern the BPM tag. They come from the library,
 	// not the profile (Library.BPMWrite); components.Tagger merges them in.
 	BPMWrite         string
@@ -479,6 +500,9 @@ func (t TaggerProfile) Settings() TaggerSettings {
 		MusicBrainzReleaseType:             t.MusicBrainzReleaseType,
 		IgnoreRemixEditions:                t.IgnoreRemixEditions,
 		OriginalDateAsDate:                 t.OriginalDateAsDate,
+		FullAlbumArtist:                    t.FullAlbumArtist,
+		ArtistSortLists:                    t.ArtistSortLists,
+		ReleaseComment:                     t.ReleaseComment,
 	}
 }
 

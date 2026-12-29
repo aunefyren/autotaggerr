@@ -198,14 +198,28 @@ Libraries without a manager, or with the native one, do not need Lidarr at all.
 
 - Enable *Prefer local metadata*: Library → Manage library → Edit → Advanced.
 - Plex shows one album artist, and renders a joined value as one artist literally named `A; B`.
-  `ALBUMARTIST` therefore holds the primary artist, and the full credit goes in `ALBUMARTISTS`, which
-  Navidrome and Picard read.
+  `ALBUMARTIST` therefore holds the primary artist unless `full_album_artist` is on, and the full
+  credit goes in `ALBUMARTISTS`.
 - Plex reads MP3 tags through ffmpeg, which only sees the first value of a multi-value tag. MP3
   genres are joined with `; ` unless the tagger profile's `mp3_multi_value_tags` is on. FLAC always
   uses proper multi-value tags.
 - Record Label holds one value. `single_record_label` writes only the first label.
 - The album year comes from `DATE`, which is the edition's. Turn on `original_date_as_date` to show
   a remaster under the year the album first came out (this applies to Jellyfin too).
+
+**Navidrome**
+
+Navidrome cannot be connected as a media server yet
+([#51](https://github.com/aunefyren/autotaggerr/issues/51)), but it reads the tags well with the right
+tagger profile:
+
+- Turn on `mp3_multi_value_tags`. Without it, an MP3 credited to two artists shows one artist named
+  `A; B`. FLAC is right either way.
+- Turn on `artist_sort_lists`, or the first artist of a shared credit gets everybody's sort name.
+- Turn on `musicbrainz_release_type` (*Write release types the way Plex reads them*, off) and
+  `original_date_as_date`.
+- `full_album_artist` shows every album artist, and `release_comment` shows the edition
+  (*deluxe edition*) as the album's version.
 
 **Jellyfin**
 

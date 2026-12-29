@@ -135,7 +135,7 @@ redundancy rule, including the compilation case the credit count got wrong.
 
 ## Related
 
-- Plex only supports a single **album** artist, so multi-artist *album* credits still tag only
-  the primary one. This feature governs the per-track artist string, which is where featuring
-  credits actually show up.
+- Plex only supports a single **album** artist, so multi-artist *album* credits tag only the primary
+  one by default. The profile's `full_album_artist` writes the whole credit, joined by the rules
+  above ([tagging.md](tagging.md#album-artists)).
 - `tagging.md` — the write path this string ends up in.

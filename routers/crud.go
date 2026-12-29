@@ -419,6 +419,9 @@ type taggerProfileInput struct {
 	MusicBrainzReleaseType             *bool   `json:"musicbrainz_release_type"`
 	IgnoreRemixEditions                *bool   `json:"ignore_remix_editions"`
 	OriginalDateAsDate                 *bool   `json:"original_date_as_date"`
+	FullAlbumArtist                    *bool   `json:"full_album_artist"`
+	ArtistSortLists                    *bool   `json:"artist_sort_lists"`
+	ReleaseComment                     *bool   `json:"release_comment"`
 	NamingArtistFolder                 *string `json:"naming_artist_folder"`
 	NamingAlbumFolder                  *string `json:"naming_album_folder"`
 	NamingMediaFolder                  *string `json:"naming_media_folder"`
@@ -469,6 +472,15 @@ func (in taggerProfileInput) apply(p *models.TaggerProfile) {
 	}
 	if in.OriginalDateAsDate != nil {
 		p.OriginalDateAsDate = *in.OriginalDateAsDate
+	}
+	if in.FullAlbumArtist != nil {
+		p.FullAlbumArtist = *in.FullAlbumArtist
+	}
+	if in.ArtistSortLists != nil {
+		p.ArtistSortLists = *in.ArtistSortLists
+	}
+	if in.ReleaseComment != nil {
+		p.ReleaseComment = *in.ReleaseComment
 	}
 	if in.NamingArtistFolder != nil {
 		p.NamingArtistFolder = strings.TrimSpace(*in.NamingArtistFolder)

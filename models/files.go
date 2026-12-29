@@ -38,23 +38,28 @@ type FileTags struct {
 	// as its separate parts.
 	Artist  string   `json:"artist"`
 	Artists []string `json:"artists"`
-	// AlbumArtist is the first credited album artist only, because Plex has no
-	// concept of several and renders a joined string as one artist named "A; B".
+	// AlbumArtist is the first credited album artist only by default, because Plex has
+	// no concept of several and renders a joined string as one artist named "A; B".
+	// TaggerSettings.FullAlbumArtist makes it the whole credit, joined like Artist.
 	// AlbumArtists carries the whole credit for players that can read it — without
 	// it the names disagreed with MBAlbumArtistIDs, which has always listed every
 	// credited artist.
 	AlbumArtist  string   `json:"album_artist"`
 	AlbumArtists []string `json:"album_artists"`
 	// ArtistSort and AlbumArtistSort are MusicBrainz's sort names for the same two,
-	// shaped the same way: the whole track credit, and the first album artist. Plex
-	// reads both when it first ingests an artist.
-	ArtistSort      string   `json:"artist_sort"`
-	AlbumArtistSort string   `json:"album_artist_sort"`
-	Genres          []string `json:"genres"`
-	OriginalDate    string   `json:"original_date"`
-	OriginalYear    string   `json:"original_year"`
-	ReleaseDate     string   `json:"release_date"`
-	ReleaseYear     string   `json:"release_year"`
+	// shaped the same way: the whole track credit, and the first album artist or the
+	// whole credit. Plex reads both when it first ingests an artist.
+	ArtistSort      string `json:"artist_sort"`
+	AlbumArtistSort string `json:"album_artist_sort"`
+	// ArtistSorts and AlbumArtistSorts are the sort name of each of Artists and
+	// AlbumArtists, in the same order. Nil unless TaggerSettings.ArtistSortLists.
+	ArtistSorts      []string `json:"artist_sorts"`
+	AlbumArtistSorts []string `json:"album_artist_sorts"`
+	Genres           []string `json:"genres"`
+	OriginalDate     string   `json:"original_date"`
+	OriginalYear     string   `json:"original_year"`
+	ReleaseDate      string   `json:"release_date"`
+	ReleaseYear      string   `json:"release_year"`
 	// Date and Year are what DATE and YEAR carry: the edition's release date, or the
 	// album's original one when the profile asks (TaggerSettings.OriginalDateAsDate).
 	// ReleaseDate stays the edition's either way, in RELEASEDATE.
@@ -92,6 +97,11 @@ type FileTags struct {
 	// Language is the release's text language, ISO 639-3 ("eng").
 	Language string `json:"language"`
 	ASIN     string `json:"asin"`
+	// ReleaseComment is the release's disambiguation. HasReleaseComment says the profile
+	// writes it, so an edition without one clears a stale comment under remove_values
+	// while a profile that does not write it leaves the tag alone.
+	ReleaseComment    string `json:"release_comment"`
+	HasReleaseComment bool   `json:"has_release_comment"`
 	// BPM is the stored tempo rounded to a whole number, or "" when the profile does
 	// not write it or there is nothing good enough to write. It does not come from
 	// MusicBrainz: modules.TempoTagValue fills it from track_tempos after the rest of

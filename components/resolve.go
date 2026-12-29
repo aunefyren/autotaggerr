@@ -105,6 +105,12 @@ func NoManagerWarning(library models.Library) string {
 	return fmt.Sprintf("Library %q has no manager. Files were identified only from MusicBrainz IDs already in their tags; files without them are left unmatched. Lidarr does not write those IDs into MP3s. Assign a manager under Libraries → edit.", library.Name)
 }
 
+// TaggerSettingsForLibrary is what a library's files are tagged with, for callers that
+// need the settings and no manager: BuildForLibrary fails when the manager is disabled.
+func TaggerSettingsForLibrary(db *gorm.DB, library models.Library) models.TaggerSettings {
+	return NewTagger(resolveTaggerProfile(db, library, true)).ForLibrary(library).Settings()
+}
+
 func resolveTaggerProfile(db *gorm.DB, library models.Library, found bool) models.TaggerProfile {
 	if db != nil {
 		if found && library.TaggerProfileID != nil {

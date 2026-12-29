@@ -463,14 +463,20 @@ func MusicBrainzArtistsArrayToString(artists []models.ArtistCredit, tagger model
 // back to the name the credit would have used.
 func MusicBrainzArtistsSortString(artists []models.ArtistCredit, tagger models.TaggerSettings) string {
 	return joinArtistCredit(artists, tagger, func(credit models.ArtistCredit) string {
-		if sort := strings.TrimSpace(credit.Artist.SortName); sort != "" {
-			return sort
-		}
-		if tagger.UseCurrentArtistName {
-			return credit.Artist.Name
-		}
-		return credit.Name
+		return creditSortName(credit, tagger)
 	})
+}
+
+// creditSortName is one credited artist's sort name, or the name the credit would have
+// used when MusicBrainz gives none.
+func creditSortName(credit models.ArtistCredit, tagger models.TaggerSettings) string {
+	if sort := strings.TrimSpace(credit.Artist.SortName); sort != "" {
+		return sort
+	}
+	if tagger.UseCurrentArtistName {
+		return credit.Artist.Name
+	}
+	return credit.Name
 }
 
 // joinArtistCredit joins a credit's names with its join phrases, or the profile's

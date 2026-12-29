@@ -89,6 +89,12 @@ export interface TaggerProfile {
   ignore_remix_editions: boolean;
   /** Write the album's original release date as DATE rather than the edition's. */
   original_date_as_date: boolean;
+  /** Write every credited artist in ALBUMARTIST rather than the first — Plex shows them as one artist. */
+  full_album_artist: boolean;
+  /** Write ARTISTSSORT and ALBUMARTISTSSORT, one sort name per artist. */
+  artist_sort_lists: boolean;
+  /** Write the edition's MusicBrainz disambiguation as MUSICBRAINZ_ALBUMCOMMENT. */
+  release_comment: boolean;
   /** Naming templates; empty means the default (see NamingInfo.defaults). */
   naming_artist_folder: string;
   naming_album_folder: string;
