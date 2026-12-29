@@ -1,10 +1,10 @@
 import { ExternalLink } from "../types";
 
-const KIND_LABEL: Record<string, string> = { lidarr: "Lidarr", plex: "Plex" };
+const KIND_LABEL: Record<string, string> = { lidarr: "Lidarr", plex: "Plex", navidrome: "Navidrome" };
 
 /**
  * Links out to where an artist or album also lives — the Lidarr that holds it, the
- * Plex library it is in — set beside the MusicBrainz link and styled the same, since
+ * media server it is on — set beside the MusicBrainz link and styled the same, since
  * they are the same kind of thing: an identifier's home elsewhere. The name is shown
  * only when two links of one kind would otherwise read identically (two Lidarrs, two
  * Plex libraries).

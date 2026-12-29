@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// Media servers: the Plex servers told to refresh an album after its files change.
+// Media servers: the Plex and Navidrome servers told to refresh an album after its files change.
 // Rows, like managers and download clients — zero, one or several — linked to the
 // libraries they scan on the library form. See docs/media-servers.md.
 
@@ -26,6 +26,8 @@ type mediaServerInput struct {
 	Enabled *bool   `json:"enabled"`
 	BaseURL *string `json:"base_url"`
 	WebURL  *string `json:"web_url"`
+	// Username is Navidrome's; see models.MediaServer.Username.
+	Username *string `json:"username"`
 	// Token is write-only: settable here, never returned (json:"-" on the model).
 	// Absent keeps the stored one.
 	Token *string `json:"token"`
@@ -47,6 +49,9 @@ func (in mediaServerInput) apply(row *models.MediaServer) {
 	if in.WebURL != nil {
 		row.WebURL = strings.TrimRight(strings.TrimSpace(*in.WebURL), "/")
 	}
+	if in.Username != nil {
+		row.Username = strings.TrimSpace(*in.Username)
+	}
 	if in.Token != nil {
 		row.Token = strings.TrimSpace(*in.Token)
 	}
@@ -56,8 +61,8 @@ func validateMediaServer(row models.MediaServer) string {
 	switch {
 	case row.Name == "":
 		return "name is required"
-	case row.Type != models.MediaServerTypePlex:
-		return fmt.Sprintf("type must be %q", models.MediaServerTypePlex)
+	case row.Type != models.MediaServerTypePlex && row.Type != models.MediaServerTypeNavidrome:
+		return fmt.Sprintf("type must be %q or %q", models.MediaServerTypePlex, models.MediaServerTypeNavidrome)
 	case !strings.HasPrefix(row.BaseURL, "http://") && !strings.HasPrefix(row.BaseURL, "https://"):
 		return "base_url must be an http:// or https:// URL"
 	case row.WebURL != "" && !strings.HasPrefix(row.WebURL, "http://") && !strings.HasPrefix(row.WebURL, "https://"):
@@ -154,6 +159,11 @@ func (a *API) updateMediaServer(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
 		return
 	}
+	// The library links' sections and the stored token belong to this kind of server.
+	if in.Type != nil && *in.Type != row.Type {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "the type of a media server cannot be changed; add a new one"})
+		return
+	}
 	in.apply(&row)
 	if problem := validateMediaServer(row); problem != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": problem})
@@ -204,7 +214,12 @@ func (a *API) testMediaServer(c *gin.Context) {
 	if !ok {
 		return
 	}
-	healthy, probeErr := modules.NewPlexServer(row).HealthCheck()
+	client, err := modules.NewMediaServer(row)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"healthy": false, "error": err.Error()})
+		return
+	}
+	healthy, probeErr := client.HealthCheck()
 	out := gin.H{"healthy": healthy}
 	if probeErr != nil {
 		out["error"] = probeErr.Error()
@@ -217,8 +232,8 @@ func (a *API) testMediaServer(c *gin.Context) {
 // sections: its music sections, and — when it could not be asked — why, so the form
 // can still save "every section" rather than failing.
 type mediaServerSectionsView struct {
-	Sections []models.PlexSection `json:"sections"`
-	Error    string               `json:"error,omitempty"`
+	Sections []models.MediaServerSection `json:"sections"`
+	Error    string                      `json:"error,omitempty"`
 }
 
 // mediaServerSections lists one server's music sections. A server that does not answer
@@ -229,15 +244,19 @@ func (a *API) mediaServerSections(c *gin.Context) {
 	if !ok {
 		return
 	}
-	sections, err := modules.NewPlexServer(row).MusicSections()
+	var sections []models.MediaServerSection
+	client, err := modules.NewMediaServer(row)
+	if err == nil {
+		sections, err = client.MusicSections()
+	}
 	if err != nil {
-		c.JSON(http.StatusOK, mediaServerSectionsView{Sections: []models.PlexSection{}, Error: err.Error()})
+		c.JSON(http.StatusOK, mediaServerSectionsView{Sections: []models.MediaServerSection{}, Error: err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, mediaServerSectionsView{Sections: sections})
 }
 
-// albumPlexLinks answers where an album is in Plex: one link per library and server
+// albumServerLinks answers where an album is on the media servers: one link per library and server
 // holding its files, to the album that server lists those files in. Separate from the
 // album detail because a cold answer asks each server — a few requests per section —
 // and the page should not wait on that; a warm one is the folder cache the refresh
@@ -247,13 +266,13 @@ func (a *API) mediaServerSections(c *gin.Context) {
 // album on a server, and that is what the cache is keyed by. Libraries with no media
 // server, files whose release is not cached, and albums a server does not hold give
 // no link.
-func (a *API) albumPlexLinks(c *gin.Context) {
+func (a *API) albumServerLinks(c *gin.Context) {
 	library, err := parseLibraryParam(c.Query("library"))
 	if err != nil {
 		respondErr(c, err)
 		return
 	}
-	links, err := a.plexAlbumLinks(c.Param("rgid"), library)
+	links, err := a.mediaServerAlbumLinks(c.Param("rgid"), library)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -261,10 +280,10 @@ func (a *API) albumPlexLinks(c *gin.Context) {
 	c.JSON(http.StatusOK, links)
 }
 
-// plexAlbumLinks is albumPlexLinks' answer, shared with the MCP get_album tool. Read in
+// mediaServerAlbumLinks is albumServerLinks' answer, shared with the MCP get_album tool. Read in
 // one library (only non-nil), only that library's servers are linked. The error is a failed
 // database read; a server not answering costs a link, not the call.
-func (a *API) plexAlbumLinks(releaseGroupMBID string, only *uuid.UUID) ([]collection.ExternalLink, error) {
+func (a *API) mediaServerAlbumLinks(releaseGroupMBID string, only *uuid.UUID) ([]collection.ExternalLink, error) {
 	links := []collection.ExternalLink{}
 	releases, err := collection.ReleaseGroupReleaseMBIDs(a.DB, releaseGroupMBID)
 	if err != nil {
@@ -297,29 +316,27 @@ func (a *API) plexAlbumLinks(releaseGroupMBID string, only *uuid.UUID) ([]collec
 		if !ok || (only != nil && library.ID != *only) {
 			continue
 		}
-		tagger := components.TaggerSettingsForLibrary(a.DB, library)
+		query, ok := modules.AlbumQueryForItem(item.Path, library.Path, models.Correlation{
+			MBReleaseID: item.MBReleaseID, MBReleaseTrackID: item.MBReleaseTrackID, MBRecordingID: item.MBRecordingID,
+		}, components.TaggerSettingsForLibrary(a.DB, library))
+		if !ok {
+			continue
+		}
 		for _, client := range components.MediaServersForLibrary(a.DB, library) {
-			key, found, err := modules.PlexAlbumForItem(client, item.Path, library.Path, models.Correlation{
-				MBReleaseID: item.MBReleaseID, MBReleaseTrackID: item.MBReleaseTrackID, MBRecordingID: item.MBRecordingID,
-			}, tagger)
+			webURL, err := client.AlbumLink(query)
 			if err != nil {
 				logger.Log.Warnf("failed to find %s on %s: %s", item.Path, client.DisplayName(), err.Error())
 				continue
 			}
-			if !found || key == "" || seen[client.ServerID+key] {
+			if webURL == "" || seen[webURL] {
 				continue
 			}
-			seen[client.ServerID+key] = true
-			webURL, err := client.AlbumWebURL(key)
-			if err != nil {
-				logger.Log.Warnf("failed to build a Plex link: %s", err.Error())
-				continue
-			}
+			seen[webURL] = true
 			name := library.Name
 			if serverCount > 1 {
 				name += " · " + client.DisplayName()
 			}
-			links = append(links, collection.ExternalLink{Kind: "plex", Name: name, URL: webURL})
+			links = append(links, collection.ExternalLink{Kind: client.Kind(), Name: name, URL: webURL})
 		}
 	}
 	return links, nil

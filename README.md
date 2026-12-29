@@ -109,7 +109,7 @@ downloads, but it never searches for or grabs anything.
 
 - Web UI with users, password and OIDC login, and API keys.
 - A serial job queue, scheduled runs, and an Activity feed showing what each run changed.
-- Tells Plex to refresh only the albums that changed, on one or more servers.
+- Tells Plex or Navidrome to re-read the albums that changed, on one or more servers.
 - An [MCP](https://modelcontextprotocol.io) endpoint at `/api/v1/mcp`, so an AI assistant can query
   your collection, and with a read and write key follow artists, identify files or start runs. See
   [docs/mcp.md](docs/mcp.md).
@@ -209,9 +209,9 @@ Libraries without a manager, or with the native one, do not need Lidarr at all.
 
 **Navidrome**
 
-Navidrome cannot be connected as a media server yet
-([#51](https://github.com/aunefyren/autotaggerr/issues/51)), but it reads the tags well with the right
-tagger profile:
+Add it under **Media servers** with an administrator's API key (Navidrome 0.65 or later) or user name
+and password; it is then asked for a quick scan after a run changes files. The
+tagger profile is set separately, and these settings suit it:
 
 - Turn on `mp3_multi_value_tags`. Without it, an MP3 credited to two artists shows one artist named
   `A; B`. FLAC is right either way.

@@ -589,7 +589,7 @@ function MediaServerLinks({ links, onChange }: { links: LibraryMediaServer[]; on
       <span className="flabel">Media servers</span>
       {servers.data.length === 0 ? (
         <span className="dim" style={{ fontSize: 11 }}>
-          No media server yet — add Plex under <Link to="/media-servers">Media servers</Link> to have albums refreshed after their tags change.
+          No media server yet — add Plex or Navidrome under <Link to="/media-servers">Media servers</Link> to have albums refreshed after their tags change.
         </span>
       ) : (
         <>
@@ -602,12 +602,13 @@ function MediaServerLinks({ links, onChange }: { links: LibraryMediaServer[]; on
                   <span>{server.name}</span>
                   {!server.enabled && <span className="dim" style={{ fontSize: 11 }}>disabled — nothing is sent while it is</span>}
                 </label>
-                {link && <SectionSelect serverId={server.id} value={link.section_key} onChange={(key) => setSection(server.id, key)} />}
+                {link && <SectionSelect server={server} value={link.section_key} onChange={(key) => setSection(server.id, key)} />}
               </div>
             );
           })}
           <span className="dim" style={{ fontSize: 11 }}>
-            Only the album a server lists the file in is refreshed, so every section is a safe default; naming one saves the search.
+            {servers.data.some((s) => s.type === "plex") && "Plex refreshes only the album it lists the file in, so every section is a safe default; naming one saves the search. "}
+            {servers.data.some((s) => s.type === "navidrome") && "Navidrome runs a quick scan, which re-reads only folders that changed; naming the library saves it looking through the others."}
           </span>
         </>
       )}
@@ -617,21 +618,22 @@ function MediaServerLinks({ links, onChange }: { links: LibraryMediaServer[]; on
 
 /** One linked server's sections, asked for only once it is linked. A section saved
  *  earlier stays listed even if the server cannot be asked right now. */
-function SectionSelect({ serverId, value, onChange }: { serverId: string; value: string; onChange: (key: string) => void }) {
-  const sections = useFetch<MediaServerSections>(() => api.get(`/media-servers/${serverId}/sections`));
+function SectionSelect({ server, value, onChange }: { server: MediaServer; value: string; onChange: (key: string) => void }) {
+  const sections = useFetch<MediaServerSections>(() => api.get(`/media-servers/${server.id}/sections`));
+  const noun = server.type === "navidrome" ? "library" : "section";
   const list = sections.data?.sections ?? [];
   return (
     <div className="stack" style={{ gap: 4, paddingLeft: 24 }}>
-      <select className="select" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Section">
-        <option value="">Every music section</option>
+      <select className="select" value={value} onChange={(e) => onChange(e.target.value)} aria-label={`${server.name} ${noun}`}>
+        <option value="">{noun === "library" ? "Every Navidrome library" : "Every music section"}</option>
         {list.map((s) => (
           <option key={s.key} value={s.key}>
             {s.title}{s.locations?.length ? ` — ${s.locations.join(", ")}` : ""}
           </option>
         ))}
-        {value !== "" && !list.some((s) => s.key === value) && <option value={value}>Section {value}</option>}
+        {value !== "" && !list.some((s) => s.key === value) && <option value={value}>{noun === "library" ? "Library" : "Section"} {value}</option>}
       </select>
-      {sections.data?.error && <span className="help-warn">The server did not answer, so its sections cannot be listed: {sections.data.error}</span>}
+      {sections.data?.error && <span className="help-warn">The server did not answer, so what it scans cannot be listed: {sections.data.error}</span>}
     </div>
   );
 }

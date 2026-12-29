@@ -17,7 +17,7 @@ keeping in its feature doc and the maintainer closes the issue.
 ## What this is
 
 Autotaggerr is a Go service that enriches a Lidarr-managed music library with detailed
-metadata from MusicBrainz, then optionally tells Plex to refresh. It runs as a long-lived
+metadata from MusicBrainz, then optionally tells Plex or Navidrome to refresh. It runs as a long-lived
 Gin HTTP service with a cron-scheduled background job, and can also process a single file
 via a one-shot flag invocation.
 
@@ -107,10 +107,10 @@ file's tags after it; Plex albums are matched by file path too. See
 `--fileRoot` is the library root — the directory *containing* the artist folders. Path normalization is OS-specific
 (`utilities/normalize_path_{unix,darwin,windows}.go`, build-tagged).
 
-**External clients** (`modules/lidarr.go`, `modules/plex.go`) are built from database rows per
-use — Lidarr from the library's manager row, Plex from its media server links
+**External clients** (`modules/lidarr.go`, `modules/plex.go`, `modules/navidrome.go`) are built from database rows per
+use — Lidarr from the library's manager row, media servers from its links
 (`components.MediaServersForLibrary`) — never once in `main`, so an edit applies without a restart.
-A Lidarr client may be `nil` (nil-check it); a library's Plex targets may be empty.
+A Lidarr client may be `nil` (nil-check it); a library's media server targets may be empty.
 
 ## Caching & rate limiting
 

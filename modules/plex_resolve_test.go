@@ -109,9 +109,9 @@ func TestForLibraryNarrowsOrSkips(t *testing.T) {
 	}
 }
 
-// TestPlexRefreshForFileCachesPerFolder: the answer is kept per album folder, the
+// TestQueueAlbumRefreshCachesPerFolder: the answer is kept per album folder, the
 // negative one too, so the second track of an album Plex lacks costs no request.
-func TestPlexRefreshForFileCachesPerFolder(t *testing.T) {
+func TestQueueAlbumRefreshCachesPerFolder(t *testing.T) {
 	resetPlexCache()
 	t.Cleanup(resetPlexCache)
 	f := &fakePlex{
@@ -122,7 +122,7 @@ func TestPlexRefreshForFileCachesPerFolder(t *testing.T) {
 	client := f.client(t)
 
 	set := NewAlbumRefreshSet()
-	if err := PlexRefreshForFile(set, client, ourFile, "/music", "Album", []string{"Artist"}, "Song"); err != nil {
+	if err := plexRefresh(set, client, ourFile, "/music", "Album", []string{"Artist"}, "Song"); err != nil {
 		t.Fatal(err)
 	}
 	if got := set.Snapshot(); len(got) != 1 || got[0].Name != "Album" || got[0].Key != "/library/metadata/10" {
@@ -130,7 +130,7 @@ func TestPlexRefreshForFileCachesPerFolder(t *testing.T) {
 	}
 	before := f.requests.Load()
 	second := filepath.Join(filepath.Dir(ourFile), "02 Other.flac")
-	if err := PlexRefreshForFile(set, client, second, "/music", "Album", []string{"Artist"}, "Other"); err != nil {
+	if err := plexRefresh(set, client, second, "/music", "Album", []string{"Artist"}, "Other"); err != nil {
 		t.Fatal(err)
 	}
 	if f.requests.Load() != before {
@@ -139,11 +139,11 @@ func TestPlexRefreshForFileCachesPerFolder(t *testing.T) {
 
 	missing := "/music/Artist/Not In Plex/01 Song.flac"
 	empty := NewAlbumRefreshSet()
-	if err := PlexRefreshForFile(empty, client, missing, "/music", "Missing", []string{"Artist"}, "Song"); err != nil {
+	if err := plexRefresh(empty, client, missing, "/music", "Missing", []string{"Artist"}, "Song"); err != nil {
 		t.Fatalf("an album Plex lacks is not an error: %v", err)
 	}
 	before = f.requests.Load()
-	if err := PlexRefreshForFile(empty, client, filepath.Join(filepath.Dir(missing), "02.flac"), "/music", "Missing", []string{"Artist"}, "Song"); err != nil {
+	if err := plexRefresh(empty, client, filepath.Join(filepath.Dir(missing), "02.flac"), "/music", "Missing", []string{"Artist"}, "Song"); err != nil {
 		t.Fatal(err)
 	}
 	if len(empty.Snapshot()) != 0 {
@@ -152,21 +152,17 @@ func TestPlexRefreshForFileCachesPerFolder(t *testing.T) {
 	if f.requests.Load() != before {
 		t.Error("an album Plex lacks was searched for again on its next track")
 	}
-
-	if err := PlexRefreshForFile(set, nil, ourFile, "/music", "Album", []string{"Artist"}, "Song"); err != nil {
-		t.Errorf("a nil client is a no-op, got %v", err)
-	}
 }
 
-func TestPlexRefreshForFileReportsLookupFailures(t *testing.T) {
+func TestQueueAlbumRefreshReportsLookupFailures(t *testing.T) {
 	resetPlexCache()
 	t.Cleanup(resetPlexCache)
 	down := newPlexServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "down", http.StatusInternalServerError)
 	}))
 	set := NewAlbumRefreshSet()
-	err := PlexRefreshForFile(set, down, ourFile, "/music", "Album", []string{"Artist"}, "Song")
-	if err == nil || !strings.Contains(err.Error(), "resolve Plex album") {
+	err := plexRefresh(set, down, ourFile, "/music", "Album", []string{"Artist"}, "Song")
+	if err == nil || !strings.Contains(err.Error(), "find album") {
 		t.Errorf("err = %v, want the lookup named", err)
 	}
 	if len(set.Snapshot()) != 0 {
@@ -204,4 +200,9 @@ func TestPlexPathEndsWith(t *testing.T) {
 			t.Errorf("plexPathEndsWith(%q, %q) = %v, want %v", c.plex, c.rel, got, c.want)
 		}
 	}
+}
+
+// plexRefresh queues a refresh the way the tagging path does.
+func plexRefresh(set *AlbumRefreshSet, client *PlexClient, file, root, album string, artists []string, track string) error {
+	return QueueAlbumRefresh(set, client, AlbumQuery{FilePath: file, RootDir: root, AlbumTitle: album, ArtistNames: artists, TrackTitle: track})
 }

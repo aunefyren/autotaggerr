@@ -217,12 +217,12 @@ func SetFileTags(filePath string, metadata models.FileTags, tagger models.Tagger
 // ProcessTrackFile resolves a file's MusicBrainz correlation and writes tags. It
 // is kept as the low-level single-file engine (used by the CLI path and tests);
 // the component pipeline reuses ResolveCorrelation + TagResolvedFile directly.
-func ProcessTrackFile(filePath string, lidarrClient *LidarrClient, plexClient PlexTargets, refreshSet *AlbumRefreshSet, rootDir string, tagger models.TaggerSettings) (unchanged bool, tagsWritten int, err error) {
+func ProcessTrackFile(filePath string, lidarrClient *LidarrClient, servers MediaServerTargets, refreshSet *AlbumRefreshSet, rootDir string, tagger models.TaggerSettings) (unchanged bool, tagsWritten int, err error) {
 	correlation, err := ResolveCorrelation(filePath, lidarrClient, rootDir, true)
 	if err != nil {
 		return false, 0, err
 	}
-	unchanged, tagsWritten, _, err = TagResolvedFile(filePath, correlation, plexClient, refreshSet, rootDir, tagger)
+	unchanged, tagsWritten, _, err = TagResolvedFile(filePath, correlation, servers, refreshSet, rootDir, tagger)
 	return unchanged, tagsWritten, err
 }
 
@@ -337,15 +337,15 @@ func resolveCorrelation(filePath string, lidarrClient *LidarrClient, rootDir str
 // the per-file pipeline, shared by ProcessTrackFile and the component pipeline.
 // TagResolvedFile writes tags for an already-correlated file. changed is the
 // field-level diff applied, for the Activity feed's per-file detail.
-func TagResolvedFile(filePath string, correlation models.Correlation, plexClient PlexTargets, refreshSet *AlbumRefreshSet, rootDir string, tagger models.TaggerSettings) (unchanged bool, tagsWritten int, changed []models.TagChange, err error) {
-	return TagCorrelatedFile(filePath, &correlation, plexClient, refreshSet, rootDir, tagger)
+func TagResolvedFile(filePath string, correlation models.Correlation, servers MediaServerTargets, refreshSet *AlbumRefreshSet, rootDir string, tagger models.TaggerSettings) (unchanged bool, tagsWritten int, changed []models.TagChange, err error) {
+	return TagCorrelatedFile(filePath, &correlation, servers, refreshSet, rootDir, tagger)
 }
 
 // TagCorrelatedFile is TagResolvedFile for a caller that records the correlation
 // afterwards: when the track had to be re-matched (rematchRebuiltTrack), the
 // correlation is updated to the track the file was actually tagged as, so the index
 // stores the identity now in the file rather than the one that no longer exists.
-func TagCorrelatedFile(filePath string, correlation *models.Correlation, plexClient PlexTargets, refreshSet *AlbumRefreshSet, rootDir string, tagger models.TaggerSettings) (unchanged bool, tagsWritten int, changed []models.TagChange, err error) {
+func TagCorrelatedFile(filePath string, correlation *models.Correlation, servers MediaServerTargets, refreshSet *AlbumRefreshSet, rootDir string, tagger models.TaggerSettings) (unchanged bool, tagsWritten int, changed []models.TagChange, err error) {
 	// Get MB data from API
 	response, err := GetMusicBrainzRelease(correlation.MBReleaseID)
 	if err != nil {
@@ -389,7 +389,7 @@ func TagCorrelatedFile(filePath string, correlation *models.Correlation, plexCli
 	return ProcessTrackFileAfterMatch(
 		filePath,
 		nil,
-		plexClient,
+		servers,
 		refreshSet,
 		rootDir,
 		tagger,
@@ -601,7 +601,7 @@ func clock(seconds float64) string {
 func ProcessTrackFileAfterMatch(
 	filePath string,
 	lidarrClient *LidarrClient,
-	plexClient PlexTargets,
+	servers MediaServerTargets,
 	refreshSet *AlbumRefreshSet,
 	rootDir string, tagger models.TaggerSettings,
 	track models.Track,
@@ -653,8 +653,9 @@ func ProcessTrackFileAfterMatch(
 		// Every server the library is linked to holds its own copy of the album, so
 		// each is looked up and refreshed on its own; one that is down costs its own
 		// refresh, not the others'.
-		for _, server := range plexClient {
-			if err := PlexRefreshForFile(refreshSet, server, filePath, rootDir, response.Title, AlbumArtistNames(response, tagger), track.Title); err != nil {
+		query := albumQuery(filePath, rootDir, response, track, tagger)
+		for _, server := range servers {
+			if err := QueueAlbumRefresh(refreshSet, server, query); err != nil {
 				logger.Log.Warnf("failed to prepare a refresh on %s for album. error: %s", server.DisplayName(), err.Error())
 			}
 		}
@@ -980,7 +981,7 @@ func DiffFileTags(filePath string, metadata models.FileTags, tagger models.Tagge
 // concurrency workers. Concurrency is a parameter rather than read from config
 // because tagging takes only the profile's settings now — how hard the walk is
 // pushed is the caller's business, not the tagger's.
-func ScanFolderRecursive(root string, lidarrClient *LidarrClient, plexClient PlexTargets, concurrency int, tagger models.TaggerSettings) (
+func ScanFolderRecursive(root string, lidarrClient *LidarrClient, servers MediaServerTargets, concurrency int, tagger models.TaggerSettings) (
 	counter int,
 	unchangedFiles int,
 	allTagsWritten int,
@@ -991,7 +992,7 @@ func ScanFolderRecursive(root string, lidarrClient *LidarrClient, plexClient Ple
 	refreshSet := NewAlbumRefreshSet()
 
 	counter, unchangedFiles, allTagsWritten, errorFiles, err = WalkAndProcess(root, concurrency, func(path string) (bool, int, error) {
-		return ProcessTrackFile(path, lidarrClient, plexClient, refreshSet, root, tagger)
+		return ProcessTrackFile(path, lidarrClient, servers, refreshSet, root, tagger)
 	}, nil)
 
 	return counter, unchangedFiles, allTagsWritten, errorFiles, refreshSet.Snapshot(), err

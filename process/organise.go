@@ -484,7 +484,7 @@ func (r *Runner) organiseNow(scope OrganiseScope, reviewed []OrganiseRow, moveEx
 		// A media server finds a moved file by scanning; refreshing the album it knew
 		// would only re-read files that are no longer there.
 		if moved > 0 {
-			for _, warning := range r.scanMediaServers(lib) {
+			for _, warning := range r.scanMediaServers(lib, nil) {
 				logger.Log.Warnf("organise: %s", warning)
 			}
 		}

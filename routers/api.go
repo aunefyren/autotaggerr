@@ -310,7 +310,9 @@ func (a *API) Register(rg *gin.RouterGroup) {
 		protected.GET("/artists/:mbid/info", a.artistInfo)
 		protected.GET("/artists/:mbid/discography", a.discography)
 		protected.GET("/artists/:mbid/release-groups/:rgid", a.releaseGroupDetail)
-		protected.GET("/artists/:mbid/release-groups/:rgid/plex", a.albumPlexLinks)
+		protected.GET("/artists/:mbid/release-groups/:rgid/media-servers", a.albumServerLinks)
+		// The path before there was a second kind of server.
+		protected.GET("/artists/:mbid/release-groups/:rgid/plex", a.albumServerLinks)
 		protected.POST("/artists/:mbid/release-groups/:rgid/same-as", a.markSameAlbum)
 		protected.POST("/artists/:mbid/follow", a.updateFollow)
 		protected.PUT("/artists/:mbid/quality-profile", a.setArtistQualityProfile)

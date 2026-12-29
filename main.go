@@ -391,17 +391,13 @@ func main() {
 		}
 
 		servers := components.MediaServerClients(db)
-		for _, album := range refreshSet.Snapshot() {
-			server, ok := servers[album.ServerID]
-			if !ok {
+		albums := refreshSet.Snapshot()
+		for i, err := range modules.SendAlbumRefreshes(albums, servers) {
+			if err != nil {
+				logger.Log.Errorf("failed to have album %q refreshed on its media server. error: %s", albums[i].Name, err.Error())
 				continue
 			}
-			if err := server.RefreshAlbum(album.Key); err != nil {
-				logger.Log.Errorf("failed to inform %s to refresh album. error: %s", server.DisplayName(), err.Error())
-				modules.InvalidatePlexAlbum(album.ServerID, album.Key)
-				continue
-			}
-			logger.Log.Debugf("triggered %s refresh for album: %s", server.DisplayName(), album.Name)
+			logger.Log.Debugf("triggered %s refresh for album: %s", servers[albums[i].ServerID].DisplayName(), albums[i].Name)
 		}
 	}
 

@@ -741,9 +741,9 @@ it would misreport history. The Activity page renders both with the same stat gr
 each named exactly what its successor names — the walk was tagging, the old `scan` was a processing
 run — so leaving them would have put two entries in the type filter for one kind of work.
 
-- **`plex_refresh`** — one event per run wrapping `flushPlex`, summarising albums refreshed and
+- **`plex_refresh`** — one event per run wrapping `flushMediaServers`, summarising refreshes requested and
   failed (`albums_refreshed` / `albums_failed` / `failed_albums`). One per album would flood the feed
-  when a run touches hundreds; one per run keeps it readable. Emitted only when Plex is configured
+  when a run touches hundreds; one per run keeps it readable. Emitted only when a media server is linked
   and the run actually touched an album.
 - **`health_check`** — the configured Lidarr/Plex connections, probed at startup and on a cron
   (`autotaggerr_health_cron_schedule`, default every five minutes). Recorded **only when a
@@ -1225,9 +1225,10 @@ that crashed between stages, which genuinely has nothing to name.
 
 Changed albums are collected during a run, keyed by media server and album key, and each is sent to
 the server it was found on afterwards. The servers are rows: none, one or several, linked per
-library, each link in one section or every music section. See [media-servers.md](media-servers.md).
+library, each link in one section or every music section. This section is how the album is found **on Plex**;
+Navidrome is asked for a scan instead. See [media-servers.md](media-servers.md).
 A pass reads its library's links (`components.MediaServersForLibrary`) and carries one client per
-link (`modules.PlexTargets`); an empty list refreshes nothing, so there is no nil client to check.
+link (`modules.MediaServerTargets`); an empty list refreshes nothing, so there is no nil client to check.
 
 ### Which album, in which section
 
@@ -1257,8 +1258,8 @@ deleted is looked up again on the next run rather than refreshed forever.
 ### Links into Plex
 
 The album page links to the album in Plex, once per library and linked server holding its files
-(`GET /artists/:mbid/release-groups/:rgid/plex`). It is the same lookup (`PlexAlbumForFile`, by way
-of `PlexAlbumForItem`, which reads the search names from the cached release the way tagging derives
+(`GET /artists/:mbid/release-groups/:rgid/media-servers`, which answers for Navidrome too). It is the same lookup (`PlexAlbumForFile`, by way
+of `AlbumQueryForItem`, which reads the search names from the cached release the way tagging derives
 them), so after a run that touched the album the answer is already cached; otherwise the request asks
 Plex, which is why it is its own call and the page does not wait on it. Links go through
 `app.plex.tv/desktop/#!/server/<machine id>/details?key=…`, which reaches the server from any

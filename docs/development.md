@@ -295,9 +295,9 @@ only; never run `git add`/`commit`/`push`/`branch` or otherwise mutate version-c
 - **Errors**: return wrapped/annotated errors up the stack; log at the point of handling with
   `logger.Log` (logrus). Use the `...f` variants (`Errorf`/`Debugf`) when formatting — plain
   `Error`/`Debug` do not interpret `%` directives (`go vet` catches this).
-- **External clients** (`modules/lidarr.go`, `modules/plex.go`) are built from their rows per use
+- **External clients** (`modules/lidarr.go`, `modules/plex.go`, `modules/navidrome.go`) are built from their rows per use
   (manager rows; media server rows linked per library), never from `config.json`. A Lidarr client
-  may be `nil` — nil-check it; a library's Plex targets may be empty.
+  may be `nil` — nil-check it; a library's media server targets may be empty.
 - **Caching**: every cache is a database table with an in-memory front, warmed once by
   `modules.LoadAllCaches` at startup and **written through** as entries are fetched — there is no
   batched flusher and no JSON cache file. MusicBrainz releases and entities have their own tables;
@@ -387,4 +387,4 @@ Feature docs:
 - `settings.md` — the /settings page: the config surface, which edits apply live, and the admin gate.
 - `storage.md` — the storage overview: music and Autotaggerr's own data measured apart, the disks, the actions that shrink config/, and log rotation.
 - `listening.md` — each user's Plex and ListenBrainz plays: linking (and proving a Plex account is yours), the cursor-based sync, cross-source dedupe, and how plays reach the graph.
-- `media-servers.md` — Plex servers as rows: linked per library, refreshed per server, and the upgrade from the config keys.
+- `media-servers.md` — Plex and Navidrome servers as rows: linked per library, refreshed per server, and the upgrade from the config keys.

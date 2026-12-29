@@ -166,9 +166,9 @@ func (a *API) createListeningAccount(c *gin.Context) {
 			return
 		}
 		var count int64
-		a.DB.Model(&models.MediaServer{}).Where("id = ?", server).Count(&count)
+		a.DB.Model(&models.MediaServer{}).Where("id = ? AND type = ?", server, models.MediaServerTypePlex).Count(&count)
 		if count == 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "no such media server"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "no such Plex server"})
 			return
 		}
 		row.MediaServerID = &server
@@ -286,7 +286,7 @@ func (a *API) testListeningAccount(c *gin.Context) {
 	case models.ListeningSourceListenBrainz:
 		_, err = modules.NewListenBrainzClient(row.Username, row.Token).Validate()
 	case models.ListeningSourcePlex:
-		client, found := components.MediaServerClients(a.DB)[uuidString(row.MediaServerID)]
+		client, found := components.PlexServerClients(a.DB)[uuidString(row.MediaServerID)]
 		if !found {
 			err = errors.New("the Plex server was removed or disabled")
 		} else {
@@ -319,6 +319,10 @@ func uuidString(id *uuid.UUID) string {
 func (a *API) plexServerAccounts(c *gin.Context) {
 	row, ok := a.loadMediaServer(c)
 	if !ok {
+		return
+	}
+	if row.Type != models.MediaServerTypePlex {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "only a Plex server has accounts to link"})
 		return
 	}
 	accounts, err := modules.NewPlexServer(row).Accounts()

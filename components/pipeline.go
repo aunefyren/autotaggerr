@@ -237,7 +237,7 @@ func MetaflacWarning(d *DetailCollector) string {
 // ProcessFile runs the per-file pipeline for one library: the Manager resolves
 // the correlation, the Tagger writes tags (via the shared engine), and the
 // result is recorded into the library_items index. A nil db skips indexing (used
-// by tests / DB-less callers); empty plex targets or a nil refreshSet skip the media
+// by tests / DB-less callers); empty servers or a nil refreshSet skip the media
 // server refresh, and a nil detail collector skips per-file Activity detail.
 //
 // A pinned item is the exception: its correlation was chosen by hand, so it is
@@ -249,7 +249,7 @@ func ProcessFile(
 	library models.Library,
 	manager Manager,
 	tagger *Tagger,
-	plex modules.PlexTargets,
+	servers modules.MediaServerTargets,
 	refreshSet *modules.AlbumRefreshSet,
 	detail *DetailCollector,
 	filePath, rootDir, processedVersion string,
@@ -322,7 +322,7 @@ func ProcessFile(
 		var changes []models.TagChange
 		// By pointer: a track re-matched in a rebuilt release comes back with its new
 		// IDs, and the index records those rather than the ones that no longer exist.
-		unchanged, tagsWritten, changes, err = modules.TagCorrelatedFile(filePath, &correlation, plex, refreshSet, rootDir, tagger.Settings())
+		unchanged, tagsWritten, changes, err = modules.TagCorrelatedFile(filePath, &correlation, servers, refreshSet, rootDir, tagger.Settings())
 		if err != nil {
 			recordItem(db, library.ID, filePath, correlation, false, processedVersion, managerType, err)
 			detail.AddError(filePath, err)
@@ -394,7 +394,7 @@ func ScanLibraryRoots(
 		return 0, 0, 0, nil, err
 	}
 	// Read once per pass, like the manager: the servers this library is refreshed on.
-	plex := MediaServersForLibrary(db, library)
+	servers := MediaServersForLibrary(db, library)
 	if len(roots) == 0 {
 		roots = []string{library.Path}
 	}
@@ -410,7 +410,7 @@ func ScanLibraryRoots(
 				measureQualityIfStale(db, path)
 				return true, 0, nil // counts as unchanged
 			}
-			return ProcessFile(db, library, manager, tagger, plex, refreshSet, detail, path, library.Path, processedVersion)
+			return ProcessFile(db, library, manager, tagger, servers, refreshSet, detail, path, library.Path, processedVersion)
 		}, onFile)
 		counter += c
 		unchangedFiles += u

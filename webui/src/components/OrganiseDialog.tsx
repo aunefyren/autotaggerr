@@ -107,7 +107,7 @@ export function OrganiseDialog({
                     : "No identified files to organise here"}
               {plan.in_place > 0 && ` · ${plan.in_place} already in place`}
               {plan.skipped.length > 0 && ` · ${plan.skipped.length} cannot be moved`}
-              . Files are renamed within the library; folders left empty are removed, and Plex is asked to rescan.
+              . Files are renamed within the library; folders left empty are removed, and the library's media servers are asked to rescan.
             </p>
 
             {/* Why files cannot be moved, by reason — stated up front, since a plan with

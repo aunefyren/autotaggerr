@@ -143,7 +143,7 @@ func keysOf(m map[string]bool) []string {
 // ExternalLink is one place outside Autotaggerr that holds an entity: a manager's page
 // for it, or a media server's.
 type ExternalLink struct {
-	// Kind is the service ("lidarr", "plex"), for the UI's label and icon.
+	// Kind is the service ("lidarr", "plex", "navidrome"), for the UI's label and icon.
 	Kind string `json:"kind"`
 	// Name is the manager or library it is in, to tell two of a kind apart.
 	Name string `json:"name"`
