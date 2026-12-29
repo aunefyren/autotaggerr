@@ -2,7 +2,7 @@ import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errMsg } from "../api";
 import { useFetch } from "../hooks";
-import { MediaServer } from "../types";
+import { MediaServer, MediaServerType } from "../types";
 import { EmptyState, ErrorNote, Modal, Pill } from "../components/ui";
 import { useToast } from "../toast";
 
@@ -11,7 +11,7 @@ import { useToast } from "../toast";
 type ServerTest = { healthy: boolean; error?: string };
 
 /**
- * Media servers: the Plex servers told to refresh an album after its files' tags
+ * Media servers: the Plex and Navidrome servers told to refresh an album after its files' tags
  * change. None, one or several; each library says which of them scan it, and in which
  * section, on its own form.
  */
@@ -54,9 +54,9 @@ export default function MediaServers() {
         <button className="btn btn-primary btn-sm" onClick={() => setEditing("new")}>Add media server</button>
       </div>
       <p className="muted" style={{ margin: 0, maxWidth: "68ch", lineHeight: 1.55 }}>
-        After a run changes an album's tags, every media server that scans its library is asked to re-read that
-        album — only the album the server lists the file in, never one that merely shares its title. Which servers
-        scan a library, and in which section, is set on <Link to="/libraries">Libraries</Link>. A server no library
+        After a run changes an album's tags, every media server that scans its library is asked to re-read it. Plex
+        refreshes only the album it lists the file in, never one that merely shares its title; Navidrome runs a quick
+        scan, which re-reads only folders that changed. Which servers scan a library, and in which section, is set on <Link to="/libraries">Libraries</Link>. A server no library
         names is never sent anything.
       </p>
 
@@ -64,7 +64,7 @@ export default function MediaServers() {
       {!err && !loading && data && data.length === 0 && (
         <EmptyState
           icon="▷"
-          message="No media server yet. Add Plex to have albums refreshed after their tags change — optional; without one, nothing is notified."
+          message="No media server yet. Add Plex or Navidrome to have albums refreshed after their tags change — optional; without one, nothing is notified."
           action={<button className="btn btn-primary btn-sm" onClick={() => setEditing("new")}>Add media server</button>}
         />
       )}
@@ -79,7 +79,7 @@ export default function MediaServers() {
               {data.map((s) => (
                 <tr key={s.id}>
                   <td style={{ color: "var(--text)" }}>{s.name}</td>
-                  <td>Plex</td>
+                  <td>{SERVER_TYPES[s.type]?.label ?? s.type}</td>
                   <td><span className="path">{s.base_url}</span></td>
                   <td className="mono">
                     {s.libraries > 0 ? s.libraries : <span className="dim" style={{ fontFamily: "var(--font-sans)" }}>None — nothing is sent</span>}
@@ -92,7 +92,7 @@ export default function MediaServers() {
                   </td>
                   <td>
                     <div className="row" style={{ justifyContent: "flex-end" }}>
-                      <button className="btn btn-secondary btn-sm" onClick={() => test(s)} disabled={testing === s.id} title="Ask the server who it is, with the token a refresh uses">
+                      <button className="btn btn-secondary btn-sm" onClick={() => test(s)} disabled={testing === s.id} title="Ask the server, with the credentials a refresh uses">
                         {testing === s.id ? "Testing…" : "Test"}
                       </button>
                       <button className="btn btn-secondary btn-sm" onClick={() => setEditing(s)}>Edit</button>
@@ -134,20 +134,36 @@ export default function MediaServers() {
   );
 }
 
+/** What differs between the kinds of server on this page. */
+const SERVER_TYPES: Record<MediaServerType, { label: string; baseUrl: string; webUrl: string }> = {
+  plex: { label: "Plex", baseUrl: "http://192.168.1.10:32400", webUrl: "app.plex.tv" },
+  navidrome: { label: "Navidrome", baseUrl: "http://192.168.1.10:4533", webUrl: "The base URL" },
+};
+
 function ServerForm({ server, onClose, onSaved }: { server: MediaServer | null; onClose: () => void; onSaved: (name: string) => void }) {
   const toast = useToast();
-  const [name, setName] = useState(server?.name ?? "Plex");
+  const [type, setType] = useState<MediaServerType>(server?.type ?? "plex");
+  const [name, setName] = useState(server?.name ?? SERVER_TYPES.plex.label);
   const [enabled, setEnabled] = useState(server?.enabled ?? true);
   const [baseUrl, setBaseUrl] = useState(server?.base_url ?? "");
   const [webUrl, setWebUrl] = useState(server?.web_url ?? "");
+  const [username, setUsername] = useState(server?.username ?? "");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
+  const navidrome = type === "navidrome";
+  // Going between an API key and a login makes the stored secret the wrong kind.
+  const needsToken = !server || (navidrome && !username.trim() !== !server.username);
+
+  const changeType = (next: MediaServerType) => {
+    if (name === SERVER_TYPES[type].label) setName(SERVER_TYPES[next].label);
+    setType(next);
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const body: Record<string, unknown> = { name, type: "plex", enabled, base_url: baseUrl, web_url: webUrl };
+      const body: Record<string, unknown> = { name, type, enabled, base_url: baseUrl, web_url: webUrl, username: navidrome ? username : "" };
       if (token || !server) body.token = token; // omit on edit to keep the stored one
       if (server) await api.put(`/media-servers/${server.id}`, body);
       else await api.post("/media-servers", body);
@@ -168,9 +184,11 @@ function ServerForm({ server, onClose, onSaved }: { server: MediaServer | null; 
           </div>
           <div className="field">
             <label className="flabel" htmlFor="ms-type">Type</label>
-            {/* One type today; the select says what this is and where Jellyfin would go. */}
-            <select id="ms-type" className="select" value="plex" disabled>
-              <option value="plex">Plex</option>
+            {/* Fixed once saved: the library links' sections belong to this kind of server. */}
+            <select id="ms-type" className="select" value={type} disabled={!!server} onChange={(e) => changeType(e.target.value as MediaServerType)}>
+              {Object.entries(SERVER_TYPES).map(([value, t]) => (
+                <option key={value} value={value}>{t.label}</option>
+              ))}
             </select>
           </div>
         </div>
@@ -182,19 +200,30 @@ function ServerForm({ server, onClose, onSaved }: { server: MediaServer | null; 
         )}
         <div className="field">
           <label className="flabel" htmlFor="ms-url">Base URL</label>
-          <input id="ms-url" className="input mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://192.168.1.10:32400" />
+          <input id="ms-url" className="input mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={SERVER_TYPES[type].baseUrl} />
           <span className="dim" style={{ fontSize: 11 }}>The address Autotaggerr reaches the server at.</span>
         </div>
         <div className="field">
           <label className="flabel" htmlFor="ms-web">Link address</label>
-          <input id="ms-web" className="input mono" value={webUrl} onChange={(e) => setWebUrl(e.target.value)} placeholder="app.plex.tv" />
+          <input id="ms-web" className="input mono" value={webUrl} onChange={(e) => setWebUrl(e.target.value)} placeholder={SERVER_TYPES[type].webUrl} />
           <span className="dim" style={{ fontSize: 11 }}>
-            Where your browser reaches this server, for the Plex links on album pages — they then open its own web app
-            rather than app.plex.tv. Leave empty to link through app.plex.tv, which works from anywhere you are signed in.
+            {navidrome
+              ? "Where your browser reaches this server, for the Navidrome links on album pages. Leave empty if it is the base URL."
+              : "Where your browser reaches this server, for the Plex links on album pages — they then open its own web app rather than app.plex.tv. Leave empty to link through app.plex.tv, which works from anywhere you are signed in."}
           </span>
         </div>
+        {navidrome && (
+          <div className="field">
+            <label className="flabel" htmlFor="ms-user">User name</label>
+            <input id="ms-user" className="input" autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} />
+            <span className="dim" style={{ fontSize: 11 }}>
+              Leave empty to sign in with an API key (Navidrome 0.65 or later). Either way the user must be an administrator:
+              Navidrome lets nobody else start a scan.
+            </span>
+          </div>
+        )}
         <div className="field">
-          <label className="flabel" htmlFor="ms-token">Token</label>
+          <label className="flabel" htmlFor="ms-token">{!navidrome ? "Token" : username.trim() ? "Password" : "API key"}</label>
           <input
             id="ms-token"
             className="input mono"
@@ -202,12 +231,12 @@ function ServerForm({ server, onClose, onSaved }: { server: MediaServer | null; 
             autoComplete="off"
             value={token}
             onChange={(e) => setToken(e.target.value)}
-            placeholder={server?.token_set ? "Stored — leave empty to keep it" : "X-Plex-Token"}
+            placeholder={server?.token_set && !needsToken ? "Stored — leave empty to keep it" : navidrome ? "" : "X-Plex-Token"}
           />
         </div>
         <div className="modal-actions">
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !name.trim() || !baseUrl.trim() || (!server && !token)}>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !name.trim() || !baseUrl.trim() || (needsToken && !token)}>
             {busy ? "Saving…" : server ? "Save" : "Add media server"}
           </button>
         </div>

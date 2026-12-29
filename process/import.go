@@ -766,11 +766,11 @@ func (r *Runner) importNow(plan ImportPlan, title string) {
 		r.setPhase(PhaseCollection)
 		_, scanErr = collection.RecordScanUnder(r.db, event, "Collection scan for "+plan.Release.Title, collection.RebuildScope{ArtistMBID: artistMBID}, nil)
 		r.setPhase(PhasePlex)
-		r.flushPlex(refreshSet, event)
+		scanned := r.flushMediaServers(refreshSet, event)
 		// Every imported file is at a path its media servers have not seen — a new
 		// album, or new tracks of one they hold — and the refresh above reaches neither.
 		// The tags are written by now, so the scan reads the finished files.
-		serverWarnings = r.scanMediaServers(plan.Library)
+		serverWarnings = r.scanMediaServers(plan.Library, scanned)
 		// "Not in Plex" is believed for an hour; the scan just made it stale, and the
 		// album page would otherwise go without its link until then.
 		for folder := range targetDirs {

@@ -773,7 +773,7 @@ type MusicbrainzEntityCache struct {
 
 // Sources held in ProviderCache. Each is one endpoint of one service, keyed by
 // whatever identifier that service answers to: Lidarr's own numeric IDs, and for
-// Plex a hash of the album folder (see modules.PlexRefreshForFile).
+// Plex a hash of the album folder (see modules.PlexAlbumForFile).
 const (
 	ProviderCacheLidarrArtists    = "lidarr_artists"
 	ProviderCacheLidarrAlbums     = "lidarr_albums"

@@ -76,10 +76,10 @@ export default function ReleaseGroup() {
     [mbid, rgid, inLibrary]
   );
 
-  // Asked separately: a Plex link may need Plex asked, and the page should not wait.
+  // Asked separately: a media server link may need the server asked, and the page should not wait.
   // Read in a library, only that library's servers are linked.
-  const plexLinks = useFetch<ExternalLink[]>(
-    () => api.get(`/artists/${mbid}/release-groups/${rgid}/plex${inLibrary}`),
+  const serverLinks = useFetch<ExternalLink[]>(
+    () => api.get(`/artists/${mbid}/release-groups/${rgid}/media-servers${inLibrary}`),
     [mbid, rgid, inLibrary]
   );
 
@@ -337,7 +337,7 @@ export default function ReleaseGroup() {
             <span className="sep">·</span>
             <MBLink entity="release-group" mbid={rgid} />
             <ExternalLinks links={data?.links} />
-            <ExternalLinks links={plexLinks.data} />
+            <ExternalLinks links={serverLinks.data} />
           </div>
         </div>
 

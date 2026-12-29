@@ -8,7 +8,7 @@ import (
 )
 
 // Plex failure modes: every lookup failure has to surface as an error naming the
-// step, never as a silently empty key, because PlexRefreshForFile turns an empty
+// step, never as a silently empty key, because QueueAlbumRefresh turns an empty
 // key into a refresh of nothing.
 
 func deadPlexClient(t *testing.T) *PlexClient {

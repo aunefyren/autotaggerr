@@ -27,13 +27,6 @@ type PlexLocation struct {
 	Path string `xml:"path,attr"`
 }
 
-// PlexSection is a music library section, as the library form offers it.
-type PlexSection struct {
-	Key       string   `json:"key"`
-	Title     string   `json:"title"`
-	Locations []string `json:"locations"`
-}
-
 // PlexMedia and PlexPart carry a track's file, which is what an album is matched by:
 // Media/Part@file on every track Plex lists.
 type PlexMedia struct {

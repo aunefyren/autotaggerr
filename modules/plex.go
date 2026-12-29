@@ -60,11 +60,6 @@ type plexIdentity struct {
 	machineID string
 }
 
-// PlexTargets are the Plex servers one library is refreshed on, each narrowed to the
-// library's section on it. Empty — nil included — refreshes nothing. Built per
-// library from its links (components.MediaServersForLibrary).
-type PlexTargets []*PlexClient
-
 // InSection is the client narrowed to one library section; empty searches every music
 // section. The copy shares the server's identity cache.
 func (p *PlexClient) InSection(sectionKey string) *PlexClient {
@@ -167,17 +162,17 @@ func (p *PlexClient) get(path string, dst any) error {
 // MusicSections lists the server's music sections (type="artist") with the folders
 // each one scans. It used to be "the first music section", which made every library
 // refresh against whichever section Plex listed first.
-func (p *PlexClient) MusicSections() ([]models.PlexSection, error) {
+func (p *PlexClient) MusicSections() ([]models.MediaServerSection, error) {
 	var mc models.PlexMediaContainer
 	if err := p.get("/library/sections", &mc); err != nil {
 		return nil, err
 	}
-	var out []models.PlexSection
+	var out []models.MediaServerSection
 	for _, d := range mc.Directory {
 		if !strings.EqualFold(d.Type, "artist") {
 			continue
 		}
-		s := models.PlexSection{Key: d.Key, Title: d.Title}
+		s := models.MediaServerSection{Key: d.Key, Title: d.Title}
 		for _, l := range d.Location {
 			s.Locations = append(s.Locations, l.Path)
 		}
@@ -513,46 +508,37 @@ func InvalidatePlexAlbum(serverID, albumKey string) {
 	}
 }
 
-// PlexRefreshForFile queues a refresh of the Plex album holding a file whose tags
-// just changed. A file no album holds queues nothing.
-func PlexRefreshForFile(refreshSet *AlbumRefreshSet, plexClient *PlexClient, filePath, rootDir, albumTitle string, artistNames []string, trackTitle string) error {
-	if plexClient == nil {
-		return nil
-	}
-	albumKey, err := PlexAlbumForFile(plexClient, filePath, rootDir, albumTitle, artistNames, trackTitle)
-	if err != nil {
-		// Non-fatal: the file's tags were already written; we just can't queue a Plex
-		// refresh for it. The caller logs it once at Warn level with the album context.
-		return fmt.Errorf("resolve Plex album for %q: %w", albumTitle, err)
-	}
-	if albumKey == "" {
-		logger.Log.Debugf("no Plex album holds %s; nothing to refresh", filePath)
-		return nil
-	}
-	refreshSet.Add(plexClient.ServerID, albumTitle, albumKey)
-	return nil
+func (p *PlexClient) Kind() string  { return models.MediaServerTypePlex }
+func (p *PlexClient) RowID() string { return p.ServerID }
+
+func (p *PlexClient) ForSection(sectionKey string) MediaServerClient { return p.InSection(sectionKey) }
+
+func (p *PlexClient) RefreshScans() bool { return false }
+
+// AlbumKey is the Plex album listing the file, or "" when none does.
+func (p *PlexClient) AlbumKey(q AlbumQuery) (string, error) {
+	return PlexAlbumForFile(p, q.FilePath, q.RootDir, q.AlbumTitle, q.ArtistNames, q.TrackTitle)
 }
 
-// PlexAlbumForItem is PlexAlbumForFile for an indexed file, with the names the
-// search needs read from its cached release the way the tagging path derives them,
-// under the library's own tagger settings.
-// ok is false when the release is not cached — then there is nothing to search by,
-// and the caller has no link rather than a wrong one.
-func PlexAlbumForItem(plexClient *PlexClient, filePath, rootDir string, correlation models.Correlation, tagger models.TaggerSettings) (key string, ok bool, err error) {
-	release, cached := CachedRelease(correlation.MBReleaseID)
-	if !cached {
-		return "", false, nil
+// RefreshAlbums refreshes each album. A key Plex refuses is forgotten: it came from a
+// month-long cache, and the next run should look the album up again.
+func (p *PlexClient) RefreshAlbums(keys []string) []error {
+	errs := make([]error, len(keys))
+	for i, key := range keys {
+		if errs[i] = p.RefreshAlbum(key); errs[i] != nil {
+			InvalidatePlexAlbum(p.ServerID, key)
+		}
 	}
-	track, _, found := matchCorrelatedTrack(release, correlation)
-	if !found {
-		return "", false, nil
+	return errs
+}
+
+// AlbumLink is the album's page in Plex's web app (AlbumWebURL).
+func (p *PlexClient) AlbumLink(q AlbumQuery) (string, error) {
+	key, err := p.AlbumKey(q)
+	if err != nil || key == "" {
+		return "", err
 	}
-	names := AlbumArtistNames(release, tagger)
-	if len(names) == 0 {
-		return "", false, errors.New("failed to determine album artist")
-	}
-	key, err = PlexAlbumForFile(plexClient, filePath, rootDir, release.Title, names, track.Title)
-	return key, err == nil, err
+	return p.AlbumWebURL(key)
 }
 
 // plexFolderKey is the cache key for one album folder in one section scope of one

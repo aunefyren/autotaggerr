@@ -60,7 +60,7 @@ const (
 	PhaseRefresh    = "refresh"    // re-reading metadata due for a refresh
 	PhaseScanning   = "scanning"   // walking libraries and tagging files
 	PhaseDrift      = "drift"      // re-tagging files of upstream-changed releases
-	PhasePlex       = "plex"       // telling Plex to refresh changed albums
+	PhasePlex       = "plex"       // telling the media servers to refresh changed albums
 	PhaseMigrations = "migrations" // applying MusicBrainz redirects/deletions
 	PhaseCollection = "collection" // re-deriving the collection and mirroring the manager
 )
@@ -1231,7 +1231,7 @@ func (r *Runner) runScope(scope Scope) {
 	}, detail)
 
 	r.setPhase(PhasePlex)
-	r.flushPlex(refreshSet, event)
+	r.flushMediaServers(refreshSet, event)
 
 	end := time.Now()
 	changed := processed - unchanged
@@ -2112,7 +2112,7 @@ func (r *Runner) retagAllNow() {
 	result := releaseRefresh{}
 	result.retagItems(r, items, map[uuid.UUID]models.Library{}, refreshSet, detail)
 
-	r.flushPlex(refreshSet, event)
+	r.flushMediaServers(refreshSet, event)
 	summary := fmt.Sprintf("%d of %d files re-tagged · %d errors", result.retagged, len(items), len(result.errorFiles))
 	logger.Log.Infof("re-tag finished. %s", summary)
 	r.finishRefresh(event, summary, result, detail, map[string]any{
@@ -2153,7 +2153,7 @@ func (r *Runner) retagLibraryNow(libraryID uuid.UUID) {
 	result := releaseRefresh{}
 	result.retagItems(r, items, map[uuid.UUID]models.Library{}, refreshSet, detail)
 
-	r.flushPlex(refreshSet, event)
+	r.flushMediaServers(refreshSet, event)
 	summary := fmt.Sprintf("%d of %d files re-tagged · %d errors", result.retagged, len(items), len(result.errorFiles))
 	logger.Log.Infof("re-tag finished for %s. %s", library.Name, summary)
 	r.finishRefresh(event, summary, result, detail, map[string]any{
@@ -2214,7 +2214,7 @@ func (r *Runner) retagArtistNow(artistMBID string, library *uuid.UUID) {
 	result := releaseRefresh{}
 	result.retagItems(r, items, map[uuid.UUID]models.Library{}, refreshSet, detail)
 
-	r.flushPlex(refreshSet, event)
+	r.flushMediaServers(refreshSet, event)
 	summary := fmt.Sprintf("%d of %d files re-tagged · %d errors", result.retagged, len(items), len(result.errorFiles))
 	logger.Log.Infof("re-tag finished for %s. %s", artist.Name, summary)
 	r.finishRefresh(event, summary, result, detail, map[string]any{
@@ -2320,17 +2320,21 @@ func (res *releaseRefresh) retagItems(r *Runner, items []models.LibraryItem, lib
 	}
 }
 
-// flushPlex tells each media server to refresh the albums a run touched on it, and
+// flushMediaServers tells each media server to refresh the albums a run touched on it, and
 // records the batch as a single refresh event. An empty set skips it — nothing
 // happened, so no event. One event per run rather than per album keeps the feed
 // readable when a scan touches hundreds of albums.
 //
 // The servers are read when the flush runs, not when the album was queued: one
 // deleted or disabled in between is reported per album rather than refreshed.
-func (r *Runner) flushPlex(refreshSet *modules.AlbumRefreshSet, parent *models.Event) {
+//
+// It returns the servers, by row ID, whose refresh was a scan of the library
+// (MediaServerClient.RefreshScans), for a caller about to ask for one.
+func (r *Runner) flushMediaServers(refreshSet *modules.AlbumRefreshSet, parent *models.Event) map[string]bool {
 	albums := refreshSet.Snapshot()
+	scanned := map[string]bool{}
 	if len(albums) == 0 {
-		return
+		return scanned
 	}
 	servers := components.MediaServerClients(r.db)
 	// The server is named on each row only when the run reached more than one: with
@@ -2352,7 +2356,7 @@ func (r *Runner) flushPlex(refreshSet *modules.AlbumRefreshSet, parent *models.E
 	// This stage has always had its own event — it was the only one that did, and it
 	// was not tied to the run that produced it, so a refresh appeared in the feed
 	// beside a run with nothing saying they were the same work.
-	event := events.BeginChild(r.db, parent, models.EventTypePlexRefresh, "Plex refresh")
+	event := events.BeginChild(r.db, parent, models.EventTypePlexRefresh, "Media server refresh")
 	refreshed := 0
 	failed := make([]string, 0)
 	keys := map[string][]string{}
@@ -2360,23 +2364,13 @@ func (r *Runner) flushPlex(refreshSet *modules.AlbumRefreshSet, parent *models.E
 	// One row per album and server, in the snapshot's stable order so two runs over
 	// the same set read the same way.
 	items := make([]models.EventItem, 0, len(albums))
-	for _, album := range albums {
+	errs := modules.SendAlbumRefreshes(albums, servers)
+	for i, album := range albums {
 		name := label(album)
 		keys[album.ServerID] = append(keys[album.ServerID], album.Key)
 		item := models.EventItem{Path: name, Kind: models.EventItemKindAlbum, Status: models.EventItemStatusRefreshed}
-		server, ok := servers[album.ServerID]
-		var err error
-		if !ok {
-			err = errors.New("the media server was removed or disabled before the refresh")
-		} else {
-			err = server.RefreshAlbum(album.Key)
-		}
-		if err != nil {
+		if err := errs[i]; err != nil {
 			logger.Log.Errorf("failed to refresh album %q on its media server: %s", album.Name, err.Error())
-			// The key came from a month-long cache; whatever the server did to the
-			// album, the next run should look it up again rather than refresh the
-			// same key.
-			modules.InvalidatePlexAlbum(album.ServerID, album.Key)
 			failed = append(failed, name)
 			item.Status = models.EventItemStatusError
 			item.Error = err.Error()
@@ -2385,6 +2379,8 @@ func (r *Runner) flushPlex(refreshSet *modules.AlbumRefreshSet, parent *models.E
 		}
 		refreshed++
 		items = append(items, item)
+		server := servers[album.ServerID]
+		scanned[album.ServerID] = server.RefreshScans()
 		logger.Log.Infof("triggered %s refresh for album: %s", server.DisplayName(), album.Name)
 	}
 
@@ -2392,25 +2388,26 @@ func (r *Runner) flushPlex(refreshSet *modules.AlbumRefreshSet, parent *models.E
 	if len(failed) > 0 {
 		status = models.EventStatusError
 	}
-	summary := fmt.Sprintf("%d album(s) refreshed · %d failed", refreshed, len(failed))
+	summary := fmt.Sprintf("%d refresh(es) requested · %d failed", refreshed, len(failed))
 	// Both counters select rows now, which is the whole reason the rows exist: this
 	// stage used to report two numbers over nothing, so "which albums?" — the only
 	// question a refresh provokes — had no answer anywhere in the app.
 	event.Stats = []models.EventStat{
-		{Label: "Albums refreshed", Value: refreshed, Filter: models.EventItemStatusRefreshed},
+		{Label: "Refreshes requested", Value: refreshed, Filter: models.EventItemStatusRefreshed},
 		{Label: "Failed", Value: len(failed), Kind: models.EventStatBad, Filter: models.EventItemStatusError},
 	}
 	events.Finish(r.db, event, status, summary, map[string]any{
 		"albums_refreshed": refreshed,
 		"albums_failed":    len(failed),
 		"failed_albums":    failed,
-		// The rating keys per server, which the rows deliberately do not carry: a key
-		// is what you need when the refresh went to the wrong album, and that is what
-		// the raw-details escape hatch is for.
+		// The album keys per server (Plex's rating keys), which the rows deliberately do
+		// not carry: a key is what you need when the refresh went to the wrong album,
+		// and that is what the raw-details escape hatch is for.
 		"album_keys": keys,
 	})
 	events.AddItems(r.db, event, items)
 	events.Prune(r.db, r.eventRetention)
+	return scanned
 }
 
 // scanMediaServers asks each media server linked to a library to scan the library's
@@ -2419,11 +2416,15 @@ func (r *Runner) flushPlex(refreshSet *modules.AlbumRefreshSet, parent *models.E
 // server has never seen, moved there by Organise or placed by an import, is found by
 // a scan and nothing else. The whole section is asked rather than the album folder
 // because the server may mount the library at another path than Autotaggerr does,
-// and Plex scans only folders that changed, so the wide request is cheap. Returns a
+// and both Plex and Navidrome re-read only folders that changed, so the wide request is
+// cheap. Servers in done (flushMediaServers) are skipped. Returns a
 // sentence per server that could not be asked; the caller decides where it goes.
-func (r *Runner) scanMediaServers(library models.Library) []string {
+func (r *Runner) scanMediaServers(library models.Library, done map[string]bool) []string {
 	var warnings []string
 	for _, server := range components.MediaServersForLibrary(r.db, library) {
+		if done[server.RowID()] {
+			continue
+		}
 		if err := server.ScanSections(); err != nil {
 			warnings = append(warnings, fmt.Sprintf("could not ask %s to scan %s: %s", server.DisplayName(), library.Name, err.Error()))
 			continue
@@ -2689,7 +2690,7 @@ func (r *Runner) RetagItems(itemIDs []uuid.UUID) ([]RetagResult, error) {
 		}
 	}
 
-	r.flushPlex(refreshSet, event)
+	r.flushMediaServers(refreshSet, event)
 
 	status := models.EventStatusOK
 	if failed > 0 {

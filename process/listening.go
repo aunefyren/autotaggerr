@@ -159,7 +159,7 @@ func (s *listeningSync) plex(a *models.ListeningAccount, since time.Time) (time.
 		return since, errors.New("no Plex server or account chosen")
 	}
 	if s.servers == nil {
-		s.servers = components.MediaServerClients(s.db)
+		s.servers = components.PlexServerClients(s.db)
 	}
 	client, ok := s.servers[a.MediaServerID.String()]
 	if !ok {

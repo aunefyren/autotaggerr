@@ -187,7 +187,7 @@ export interface LibraryMediaServer {
   section_key: string;
 }
 
-export type MediaServerType = "plex";
+export type MediaServerType = "plex" | "navidrome";
 
 /** A media server told to refresh albums after their tags change. The token is write-only. */
 export interface MediaServer {
@@ -196,14 +196,16 @@ export interface MediaServer {
   type: MediaServerType;
   enabled: boolean;
   base_url: string;
-  /** Where a browser reaches the server, for links; "" links through app.plex.tv. */
+  /** Where a browser reaches the server, for links; "" is app.plex.tv for Plex, the base URL for Navidrome. */
   web_url: string;
+  /** The Navidrome user; "" signs in with an API key. Unused for Plex. */
+  username: string;
   token_set: boolean;
   /** How many libraries it scans. */
   libraries: number;
 }
 
-/** GET /media-servers/:id/sections — one server's music sections, for the library form. */
+/** GET /media-servers/:id/sections — one server's music sections (Navidrome: its libraries), for the library form. */
 export interface MediaServerSections {
   sections: { key: string; title: string; locations: string[] | null }[];
   error?: string;
@@ -728,7 +730,7 @@ export interface EventItem {
   event_id: string;
   /** A file path, the MBID of an entity, or an album title — see `kind`. */
   path: string;
-  /** "" (a file) | "entity" (an MBID) | "album" (a Plex refresh target). */
+  /** "" (a file) | "entity" (an MBID) | "album" (a media server refresh target). */
   kind?: string;
   /** "changed" | "error" | "refreshed" | "gone" | "relinked" | "unknown" | "queued" | "skipped" */
   status: string;
@@ -1110,7 +1112,7 @@ export interface ArtistInfo {
   genres: string[] | null;
 }
 
-/** A link to where an entity lives outside Autotaggerr — a Lidarr, a Plex library. */
+/** A link to where an entity lives outside Autotaggerr — a Lidarr, a media server. */
 export interface ExternalLink {
   kind: string;
   /** The manager or library, to tell two of one kind apart. */

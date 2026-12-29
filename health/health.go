@@ -113,13 +113,18 @@ func (c *Checker) probes() []service {
 // probe uses the token a refresh will. Keyed by row so two servers keep two histories.
 func (c *Checker) mediaServerProbes() []service {
 	var rows []models.MediaServer
-	if err := c.db.Where("enabled = ? AND type = ?", true, models.MediaServerTypePlex).Order("name").Find(&rows).Error; err != nil {
+	if err := c.db.Where("enabled = ?", true).Order("name").Find(&rows).Error; err != nil {
 		logger.Log.Warnf("health check could not read media servers: %s", err.Error())
 		return nil
 	}
 	svcs := make([]service, 0, len(rows))
 	for _, row := range rows {
-		svcs = append(svcs, service{key: "media:" + row.ID.String(), name: row.Name, check: modules.NewPlexServer(row).HealthCheck})
+		client, err := modules.NewMediaServer(row)
+		if err != nil {
+			logger.Log.Warnf("health check skips media server %q: %s", row.Name, err.Error())
+			continue
+		}
+		svcs = append(svcs, service{key: "media:" + row.ID.String(), name: row.Name, check: client.HealthCheck})
 	}
 	return svcs
 }

@@ -13,7 +13,7 @@ import (
 )
 
 // plexRefreshMock is a media server row whose server serves the one endpoint
-// flushPlex reaches — the album refresh — answering status and counting the calls.
+// flushMediaServers reaches — the album refresh — answering status and counting the calls.
 // Seeding the refresh set with album keys skips Plex's section and album resolution
 // entirely, which is what keeps this to a single route. Returns the row's ID.
 func plexRefreshMock(t *testing.T, db *gorm.DB, name string, status int, hits *int32) string {
@@ -55,7 +55,7 @@ func TestFlushPlexParentsItsEvent(t *testing.T) {
 		"Album Two": "/library/metadata/2",
 	})
 
-	r.flushPlex(set, parent)
+	r.flushMediaServers(set, parent)
 
 	if got := atomic.LoadInt32(&hits); got != 2 {
 		t.Errorf("Plex refreshed %d album(s), want 2", got)
@@ -86,7 +86,7 @@ func TestFlushPlexSkipsAnEmptySet(t *testing.T) {
 	r := NewRunner(db, models.ConfigStruct{AutotaggerrVersion: "test"})
 
 	parent := events.Begin(db, models.EventTypeTagFiles, "Tag 1 attached file")
-	r.flushPlex(modules.NewAlbumRefreshSet(), parent)
+	r.flushMediaServers(modules.NewAlbumRefreshSet(), parent)
 
 	if got := atomic.LoadInt32(&hits); got != 0 {
 		t.Errorf("Plex called %d time(s) for an empty set, want 0", got)
@@ -109,7 +109,7 @@ func TestFlushPlexRecordsEachAlbum(t *testing.T) {
 	r := NewRunner(db, models.ConfigStruct{AutotaggerrVersion: "test"})
 
 	parent := events.Begin(db, models.EventTypeProcess, "Processing music")
-	r.flushPlex(refreshSetOf(server, map[string]string{
+	r.flushMediaServers(refreshSetOf(server, map[string]string{
 		"Spirit of Eden": "/library/metadata/1",
 		"Laughing Stock": "/library/metadata/2",
 	}), parent)
@@ -157,7 +157,7 @@ func TestFlushPlexRecordsAFailure(t *testing.T) {
 	r := NewRunner(db, models.ConfigStruct{AutotaggerrVersion: "test"})
 
 	parent := events.Begin(db, models.EventTypeProcess, "Processing music")
-	r.flushPlex(refreshSetOf(server, map[string]string{"Spirit of Eden": "/library/metadata/1"}), parent)
+	r.flushMediaServers(refreshSetOf(server, map[string]string{"Spirit of Eden": "/library/metadata/1"}), parent)
 
 	var ev models.Event
 	if err := db.Where("type = ?", models.EventTypePlexRefresh).First(&ev).Error; err != nil {
@@ -190,7 +190,7 @@ func TestFlushPlexSendsEachAlbumToItsServer(t *testing.T) {
 	set.Add(home, "Spirit of Eden", "/library/metadata/1")
 	set.Add(cabin, "Spirit of Eden", "/library/metadata/77")
 	set.Add("gone", "Laughing Stock", "/library/metadata/2")
-	r.flushPlex(set, events.Begin(db, models.EventTypeProcess, "Processing music"))
+	r.flushMediaServers(set, events.Begin(db, models.EventTypeProcess, "Processing music"))
 
 	if atomic.LoadInt32(&homeHits) != 1 || atomic.LoadInt32(&cabinHits) != 1 {
 		t.Errorf("refreshes = home %d, cabin %d; want one each", homeHits, cabinHits)

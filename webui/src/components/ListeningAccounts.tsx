@@ -6,7 +6,7 @@ import { ConfirmDialog, ErrorNote, Pill } from "./ui";
 import { useToast } from "../toast";
 import type { ListeningAccount } from "../types";
 
-type MediaServerRow = { id: string; name: string; enabled: boolean };
+type MediaServerRow = { id: string; name: string; type: string; enabled: boolean };
 type PlexAccount = { id: string; name: string };
 
 /**
@@ -275,7 +275,7 @@ function AdminPlexPicker({ onLinked }: { onLinked: () => void }) {
       .catch((e) => toast("err", errMsg(e)));
   }, [server, toast]);
 
-  const enabled = (servers.data ?? []).filter((s) => s.enabled);
+  const enabled = (servers.data ?? []).filter((s) => s.enabled && s.type === "plex");
   if (enabled.length === 0) return null;
   const link = async () => {
     const picked = accounts.find((a) => a.id === account);

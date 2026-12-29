@@ -15,7 +15,7 @@ export const PHASE_LABELS: Record<string, string> = {
   refresh: "Refreshing metadata",
   scanning: "Scanning files",
   drift: "Re-tagging changed releases",
-  plex: "Refreshing Plex",
+  plex: "Refreshing media servers",
   migrations: "Applying identity changes",
   collection: "Updating the collection",
   importing: "Importing files",

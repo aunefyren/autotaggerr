@@ -34,7 +34,7 @@ const TYPE_LABELS: Record<string, string> = {
   drift_sync: "Metadata sync",
   lidarr_sync: "Lidarr sync",
   mb_migration: "Identity changes",
-  plex_refresh: "Plex refresh",
+  plex_refresh: "Media server refresh",
   health_check: "Health check",
   lidarr_follow: "Follow Lidarr",
   collection_scan: "Collection scan",
@@ -85,9 +85,9 @@ const TYPE_NOTES: Record<string, string> = {
   lidarr_follow:
     "Lidarr imported, upgraded, deleted or renamed files for these artists since the last check. Their cached Lidarr answers were dropped and a processing run queued for each, so the new files are identified and tagged now rather than at the next scheduled scan. Only recorded when there was something to follow.",
   plex_refresh:
-    "Tells Plex to re-read the albums this run touched. One event per run rather than per album, which would flood the feed — the albums themselves are listed below.",
+    "Asks each media server that scans the library to re-read the albums this run touched. Plex is asked album by album; Navidrome is asked for one quick scan, which covers them all. Neither says when it is done, so this records what was asked. One event per run rather than per album, which would flood the feed — the albums themselves are listed below.",
   organise:
-    "Files moved to where their library's naming templates put them, after the review that listed every move. Each row shows where the file came from. Its identity, pin, tempo analysis and fingerprint moved with it; folders the moves emptied were removed, and Plex was asked to rescan. Nothing was deleted and no tags were written.",
+    "Files moved to where their library's naming templates put them, after the review that listed every move. Each row shows where the file came from. Its identity, pin, tempo analysis and fingerprint moved with it; folders the moves emptied were removed, and the library's media servers were asked to rescan. Nothing was deleted and no tags were written.",
   download_removed:
     "Imported downloads removed from their client, files and all, because the client is set to remove them once they finish seeding. Only downloads Autotaggerr imported in full, and only once the client stopped them for reaching a share limit set there — a torrent paused by hand is never removed. Every album was already in the library; this removes the second copy.",
   duplicate_check:
@@ -1179,7 +1179,7 @@ function ItemList({
 
 /**
  * One recorded row, in one of three shapes: an entity (a MusicBrainz identifier), an
- * album (a Plex refresh target), or a file.
+ * album (a media server refresh target), or a file.
  *
  * The split is not cosmetic: a file row reports how many tags were written, and a
  * metadata refresh writes none — "0 tags written" beside a release MBID would be a
@@ -1266,9 +1266,9 @@ function FileHeading({ item }: { item: EventItem }) {
 }
 
 /**
- * One album a Plex refresh was asked for.
+ * One album a media server refresh was asked for.
  *
- * The identifier is a title Plex knows, not a path and not an MBID, so it is set in
+ * The identifier is a title the server knows, not a path and not an MBID, so it is set in
  * the UI face rather than in mono — the mono rule is for identifiers, and treating an
  * album title as one would say it is something to copy and look up.
  */
@@ -1279,7 +1279,7 @@ function AlbumItemRow({ item }: { item: EventItem }) {
         <span style={{ fontSize: 12, color: item.status === "error" ? "var(--danger-text)" : "var(--text)" }}>
           {item.path}
         </span>
-        {item.status === "error" ? <Pill kind="err">Failed</Pill> : <Pill kind="ok">Refreshed</Pill>}
+        {item.status === "error" ? <Pill kind="err">Failed</Pill> : <Pill kind="ok">Requested</Pill>}
       </div>
       {item.error && (
         <div className="mono" style={{ fontSize: 11, color: "var(--danger-text)", wordBreak: "break-all" }}>

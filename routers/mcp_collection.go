@@ -200,7 +200,7 @@ type mcpArtistDetail struct {
 // mcpLink is a link out of Autotaggerr to where an entity also lives, for an
 // assistant to hand to the person rather than to follow itself.
 type mcpLink struct {
-	Kind string `json:"kind" jsonschema:"lidarr or plex"`
+	Kind string `json:"kind" jsonschema:"lidarr, plex or navidrome"`
 	Name string `json:"name" jsonschema:"the manager or library it is in"`
 	URL  string `json:"url"`
 }
@@ -257,7 +257,7 @@ type mcpAlbumDetail struct {
 	Album    mcpAlbumRow     `json:"album"`
 	Editions []mcpEditionRow `json:"editions" jsonschema:"every edition MusicBrainz lists, plus any owned edition it no longer does"`
 	Credits  []mcpArtistRef  `json:"credits,omitempty" jsonschema:"every credited artist in credit order, when the album has more than one; Lidarr may hold it under any of them"`
-	Links    []mcpLink       `json:"links,omitempty" jsonschema:"the album in each Lidarr that holds it and, per library, in Plex (app.plex.tv links)"`
+	Links    []mcpLink       `json:"links,omitempty" jsonschema:"the album in each Lidarr that holds it and, per library, on each media server that has it (Plex, Navidrome)"`
 }
 
 type mcpGetReleaseTracksInput struct {
@@ -531,7 +531,7 @@ func (a *API) mcpGetAlbum(_ context.Context, _ *mcp.CallToolRequest, in mcpGetAl
 		Editions: make([]mcpEditionRow, 0, len(detail.Editions)),
 	}
 	links := a.managerLinks(models.ManagerLinkReleaseGroup, strings.TrimSpace(in.AlbumMBID), library)
-	if plex, err := a.plexAlbumLinks(strings.TrimSpace(in.AlbumMBID), library); err == nil {
+	if plex, err := a.mediaServerAlbumLinks(strings.TrimSpace(in.AlbumMBID), library); err == nil {
 		links = append(links, plex...)
 	}
 	out.Links = newMCPLinks(links)

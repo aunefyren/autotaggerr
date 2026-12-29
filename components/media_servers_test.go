@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/aunefyren/autotaggerr/models"
+	"github.com/aunefyren/autotaggerr/modules"
 )
 
 // TestMediaServersForLibrary: a library is refreshed on the enabled servers it is
@@ -34,9 +35,13 @@ func TestMediaServersForLibrary(t *testing.T) {
 
 	got := map[string]string{}
 	for _, client := range MediaServersForLibrary(db, lib) {
-		got[client.Name] = client.SectionKey
-		if client.ServerID == "" {
-			t.Errorf("%s has no server ID; its cache entries would not be scoped", client.Name)
+		plex, ok := client.(*modules.PlexClient)
+		if !ok {
+			t.Fatalf("%s is a %T, want a Plex client", client.DisplayName(), client)
+		}
+		got[plex.Name] = plex.SectionKey
+		if plex.RowID() == "" {
+			t.Errorf("%s has no server ID; its cache entries would not be scoped", plex.Name)
 		}
 	}
 	if len(got) != 2 || got["Home"] != "4" || got["Cabin"] != "" {
@@ -46,6 +51,25 @@ func TestMediaServersForLibrary(t *testing.T) {
 	if clients := MediaServerClients(db); len(clients) != 3 || clients[off.ID.String()] != nil {
 		t.Errorf("clients = %d, want the three enabled servers", len(clients))
 	}
+	// Navidrome is a refresh target like Plex, but has no Plex accounts or history; a row
+	// of a type this version does not know is skipped rather than failing the rest.
+	navidrome := models.MediaServer{Name: "Navidrome", Type: models.MediaServerTypeNavidrome, Enabled: true, BaseURL: "http://nd:4533", Token: "e"}
+	unknown := models.MediaServer{Name: "Later", Type: "jellyfin", Enabled: true, BaseURL: "http://jf", Token: "f"}
+	for _, row := range []*models.MediaServer{&navidrome, &unknown} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if client := MediaServerClients(db)[navidrome.ID.String()]; client == nil || client.Kind() != models.MediaServerTypeNavidrome {
+		t.Errorf("navidrome client = %v", client)
+	}
+	if MediaServerClients(db)[unknown.ID.String()] != nil {
+		t.Error("an unknown type got a client")
+	}
+	if plex := PlexServerClients(db); len(plex) != 3 || plex[navidrome.ID.String()] != nil {
+		t.Errorf("plex clients = %d, want the three Plex servers", len(plex))
+	}
+
 	if MediaServersForLibrary(nil, lib) != nil || len(MediaServerClients(nil)) != 0 {
 		t.Error("no database gave servers")
 	}
