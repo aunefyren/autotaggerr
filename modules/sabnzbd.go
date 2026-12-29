@@ -109,7 +109,7 @@ func (c *SABnzbdClient) get(q url.Values, dst any) error {
 	q.Set("apikey", c.apiKey)
 	resp, err := c.http.Get(c.baseURL + "/api?" + q.Encode())
 	if err != nil {
-		return fmt.Errorf("SABnzbd didn't respond — check the base URL: %w", err)
+		return fmt.Errorf("SABnzbd didn't respond — check the base URL: %w", withoutURL(err))
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
